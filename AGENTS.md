@@ -9,12 +9,13 @@ through `CLAUDE.md`). Task status lives in GitHub issues and PRs, not here.
 a reconstruction of the online shop **[magiczne-indie.pl](https://www.magiczne-indie.pl/)** (Indian cosmetics, food,
 health products and gifts) on PrestaShop 8.
 
-- **Stage 1 (current):** run the shop in containers, fill it with data scraped from the source shop, test it
-  automatically. Graded at the 4th project meeting; 8 weeks in total.
-- **Stage 2:** deploy the Stage 1 shop on a Docker Swarm cluster (`linux/amd64`). Decisions made now about images,
-  repository structure and data initialisation carry over, so do not design for local use only.
+- **Stage 1 (handed in as `etap1` on 2026-11-24):** run the shop in containers, fill it with data scraped from the
+  source shop, test it automatically. Its mandatory requirements still apply: the shop on the cluster must meet them.
+- **Stage 2 (current):** deploy the shop on the student Docker Swarm cluster (`linux/amd64`), build and publish its
+  images automatically, and connect it to Google Analytics 4. See [Requirements: Stage 2](#requirements-stage-2).
 - **Legal limit:** data is scraped for teaching only. The shop with this data must **never** be publicly reachable
-  on the internet. Do not add public hosting, tunnels or deploy targets.
+  on the internet. The only deploy target is the student cluster, reached over VPN. Do not add public hosting, tunnels
+  or other deploy targets.
 - **Team:** five people, listed in [README.md](README.md). Each one is individually questioned on the whole codebase
   and must modify it live, so prefer simple solutions that all of them can explain.
 
@@ -122,8 +123,8 @@ Breaking a rule marked **[K]** scores 0 for that requirement, whatever else work
    is committed. The check is `gitleaks` over the full history, and what lands on `main` cannot be rewritten. CI runs
    it on every PR (all commits of `main` plus the PR) and nightly over every branch. A secret removed in a later
    commit still fails, so remove it by rewriting the feature branch, not with a new commit.
-3. **Do not read or print `deploy/.env`,** and do not handle passwords, API keys or cluster credentials. Course rules
-   forbid passing them to AI tools.
+3. **Do not read or print `deploy/.env`,** and do not handle passwords, API keys or access data for the VPN, cluster,
+   shared database, registry or Google account. Course rules forbid passing them to AI tools; use example values.
 4. **Log AI use in the same PR.** Add a row to `docs/AI_LOG.md` (in Polish), give the PR the `ai-assisted` label, and
    explain in its description how the result was verified. Columns: date and author, tool and model, task (issue or
    PR), what was received, what was wrong, verification. List real mistakes in "what was wrong".
@@ -381,3 +382,159 @@ to 1. Example live changes:
 - Add a variant to a product through the import script or admin panel.
 
 Keep these changes easy: store thresholds, banners and shop settings where a person can find them quickly.
+
+## Requirements: Stage 2
+
+Condensed from the Stage 2 brief, which remains authoritative. The rules are those of Stage 1: missing a `[K]` gives 0
+for the whole requirement, W1–W4 must pass before D1–D6 are graded, and passing needs every `[K]` and at least half
+the points in each of W1–W4. Total: 40 points. Stage 1 must be passed before the Stage 2 acceptance.
+
+The numbers repeat those of Stage 1. Write `S2-W1` for Stage 2 in issues, PRs and docs; a bare `W1` means Stage 1.
+
+### Stage 2: cluster and tools
+
+- **Cluster:** Docker Swarm, reached over VPN and SSH. The shop is exactly one stack, deployed with
+  `docker stack deploy` from a compose file in the repository (Compose Specification format, with `deploy` sections for
+  resources and replicas). The lecturer assigns the stack name, the port numbers and the database access in the
+  cluster manual. Never commit the access data.
+- **Shared resources:** a service that uses too much CPU or memory, or takes another team's port, can be stopped
+  without warning.
+- **Database:** the shared server of the cluster, with only the assigned database and user.
+- **Images:** public, in GHCR, `linux/amd64`, tagged with a version or a commit hash. The nodes pull through one IP
+  address and Docker Hub allows 100 anonymous pulls per 6 hours, so every image in the stack, helpers such as Mailpit
+  or Redis included, is our own copy in GHCR. The pipeline logs in to Docker Hub with a free account before it pulls
+  base images.
+- **CI/CD:** GitHub Actions, secrets only in the repository settings. GitHub-hosted runners cannot reach the cluster
+  behind the VPN.
+- **Analytics:** Google Analytics 4 with events and key events (Universal Analytics and its goals no longer exist), and
+  a cookie banner compatible with Consent Mode v2.
+- **AI tools:** never give them access data for the VPN, cluster, database, registry or Google account; use example
+  values. AI often writes outdated Swarm, pipeline and GA4 configuration (Universal Analytics syntax, deprecated
+  actions, Compose options that Swarm ignores), so the AI log must say how it was checked against current
+  documentation.
+- Free accounts and free modules are enough for every requirement.
+
+### Stage 2: mandatory (20 points)
+
+**S2-W1. Images and compose file (6)**
+- [K] The repository has the Dockerfiles of our own images and a compose file in `deploy/` that deploys the shop on the
+  cluster.
+- [K] The compose file uses only images already built and published in GHCR (helper images too) and has no `build`
+  section.
+- [K] Images are built for `linux/amd64` and tagged with a specific version or commit hash. `latest` must not be the
+  only tag the compose file uses.
+- [K] Exactly one stack of the team runs on the cluster, with the assigned name and ports.
+- Images contain no secrets, no `install` directory and no development files. Passwords and keys come from Docker
+  secrets or from environment variables kept outside the repository.
+- The Dockerfile uses a multi-stage build or other ways to keep the image small (limit in the metrics below).
+
+**S2-W2. Shop running on the cluster (5)**
+- [K] Meets all mandatory Stage 1 requirements: functions, data, HTTPS, carriers, payments, Polish language.
+- [K] Uses the database on the shared database server.
+- Product images and files uploaded to the shop are in a volume and survive a container restart.
+- Services have healthchecks and a restart policy.
+- E-mail works on the cluster (the lecturer's SMTP server or our own Mailpit container).
+
+**S2-W3. Google Analytics 4 (5)**
+- [K] A GA4 property and data stream exist for the shop, and the lecturer has at least the Viewer role.
+- [K] The shop sends GA4 e-commerce events, including `view_item`, `add_to_cart`, `begin_checkout` and `purchase`, with
+  `value`, `currency` and `items`. The module, ready-made or our own, must support GA4.
+- [K] Standard GA4 reports show visits and order value from at least 48 hours before acceptance. The realtime view is
+  not enough.
+- Cookie consent banner compatible with Consent Mode v2: before consent, analytics tags store no cookies.
+- The team can show correct events in DebugView.
+- Standard reports lag by 24–48 hours, so the integration has to work at least a week before acceptance.
+
+**S2-W4. E2E tests on the cluster (4)**
+- [K] The Stage 1 tests pass every step on the shop deployed on the cluster, within 5 minutes.
+- Test orders are recognisable (for example by a test e-mail address) and do not distort the analytics of real orders:
+  test traffic is excluded in GA4 or can be filtered out.
+
+### Stage 2: additional (20 points, partial credit possible)
+
+**S2-D1. Automatic database initialisation (4).** The first start of the stack fills the database by itself: schema,
+configuration, categories, products, and images from the archive in the repository's Releases, with no manual steps in
+the admin panel. The result meets the mandatory Stage 1 requirements. Starting the stack again neither overwrites data
+nor creates duplicates. The shop's domain and SSL settings come from environment variables, not from a database dump.
+
+**S2-D2. CI/CD pipeline (5).**
+- Starts by itself after a push to `main` and builds the shop image (2).
+- Runs tests, at least the scraper unit tests and a linter, before the image is published (1).
+- Scans the image for vulnerabilities (for example with Trivy) and publishes the report; an image with critical
+  vulnerabilities is not published (1).
+- Publishes the image tagged with a version or commit hash and updates the service on the cluster: through a
+  self-hosted runner in the cluster's network, if the cluster manual allows it, or with one deployment script run by
+  the team (1).
+
+**S2-D3. Resources and resilience (3).** Every service has upper CPU and memory limits in `deploy.resources`, chosen
+from measured use. Passwords and keys are Docker secrets. A service update keeps the shop available, or interrupts it
+for no longer than the limit below (for example with `update_config` and healthchecks).
+
+**S2-D4. Performance and cache (3).** Cache is on during acceptance (for example Smarty cache, CCC, OPcache, optionally
+Redis or Memcached). A load test (k6 or Locust) of the shop on the cluster, before and after turning the cache on, with
+a comparison report in `docs/`. The results meet the limits below.
+
+**S2-D5. Key events in GA4 (3).** A key event for a completed registration (from the `page_view` of the page shown
+after it, or our own `sign_up`). Our own event, sent by the shop's code when a banner is clicked or a product on
+promotion is added to the cart, marked as a key event. A funnel in GA4 Explorations: product view, add to cart, begin
+checkout, purchase. The team shows the history of both key events in GA4.
+
+**S2-D6. Security and observability (2).** One of two options. A: an OWASP ZAP baseline scan of the shop on the
+cluster, with the report in `docs/` and every high-risk alert fixed or justified. B: monitoring of the stack's services
+(for example cAdvisor with Prometheus and Grafana, or Uptime Kuma) with a dashboard of availability, CPU and memory.
+
+### Stage 2: metrics checked by the lecturer
+
+Measured on the shop deployed on the cluster. Performance limits assume a typical cluster load; if the cluster is
+overloaded on the day, the lecturer may grade from the team's report.
+
+| Req | Metric | Threshold | Measured with |
+|---|---|---|---|
+| S2-W1 | Shop image size | ≤1.2 GB, without product images | `docker image ls` or the registry |
+| S2-W1 | Secrets in images and repository | 0 findings | gitleaks and inspection of image layers |
+| S2-W1, S2-D1 | Stack deployment time | ≤10 min to a working shop; ≤20 min with automatic database initialisation | Lecturer's measurement |
+| S2-W2 | HTTP errors | 0 4xx/5xx, except deliberate 404s, over ≥200 pages | Lecturer's crawler |
+| S2-W2 | Home page performance | Lighthouse Performance ≥60 on desktop | Lighthouse |
+| S2-W3 | GA4 data collection period | ≥48 h before acceptance, in standard reports | GA4 reports |
+| S2-W3 | Recorded purchases | ≥20 `purchase` events with a value | GA4 Monetisation report |
+| S2-W3 | Traffic | ≥50 sessions | GA4 Acquisition report |
+| S2-W4 | E2E duration and stability | ≤5 min, 3 of 3 runs pass | Run by the lecturer |
+| S2-D2 | Pipeline duration | ≤15 min from push to published image | Pipeline history |
+| S2-D2 | Vulnerabilities in the published image | 0 critical with a fix available | Trivy report |
+| S2-D3 | Memory use | Peak ≤80% of the limit, 0 out-of-memory restarts during the load test | `docker stats`, Swarm logs |
+| S2-D3 | Interruption during a service update | ≤30 s of unavailability | During `docker service update` |
+| S2-D4 | Response time under load | p95 ≤1.5 s for the home page and ≤2 s for a category page, 20 concurrent users for 2 min | k6 or Locust report |
+| S2-D4 | Errors under load | <1% | k6 or Locust report |
+| S2-D4 | Effect of the cache | p95 lower by ≥30% than without cache | Comparison of reports |
+| Acceptance | Recovery in the failure scenario | ≤15 min | During acceptance |
+| AI log | New entries | ≥2 per person, plus a team reflection on Stage 2 | `docs/AI_LOG.md` |
+
+### Stage 2: acceptance
+
+1. **Hand-in:** at least 48 hours before the meeting the version on `main` gets the tag `etap2`, and the stack built
+   from that version runs on the cluster.
+2. **Pre-check:** the lecturer checks the stack, the image registry, the pipeline history and the access to GA4, and
+   measures the metrics.
+3. **Presentation (up to 10 min):** the shop on the cluster, a run of the E2E tests, the pipeline and the GA4 reports.
+4. **Failure scenario (up to 15 min, whole team):** the lecturer breaks something, for example removes a service, sets
+   its image to a tag that does not exist, or limits memory below what the shop needs. The team finds the cause and
+   restores the shop without losing data. Missing the time limit costs the team 2 points.
+5. **Individual defence (about 5 min each):** the compose file, Dockerfile, pipeline, GA4 integration and AI log,
+   including parts done by others.
+6. **Live change (up to 15 min each):** a drawn task, changed so that it reaches the cluster, explained and shown
+   working. Documentation and AI tools are allowed.
+
+Team points are multiplied by a personal factor: 1.0 explains the deployment and the team's decisions and makes the
+change alone; 0.75 explains their own part, has gaps in the others and needs small help with the change; 0.5
+understands only fragments of their own work and does not finish the change; 0 can neither explain their own code or
+configuration nor make the change. A person with 0 gets one more defence within 2 weeks, for at most 0.75. Grades: 3.0
+from 20 points, 3.5 from 26, 4.0 from 30, 4.5 from 36, 5.0 for 40.
+
+Example live changes:
+
+- Change the memory limit of a service and deploy it without interrupting the shop.
+- Add a parameter to our own GA4 event and show it in DebugView.
+- Increase the replicas of a service and explain what happens to user sessions.
+- Add a step to the pipeline (for example publishing one more image tag) and run it.
+- Change the banner text, build a new image through the pipeline and update the service on the cluster.
+- Read the logs of a service and find the cause of an error introduced on purpose.
