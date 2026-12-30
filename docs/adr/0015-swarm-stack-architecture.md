@@ -72,6 +72,8 @@ The `local` driver with `type: none`, `o: bind` and `device: ${STORAGE_DIR}/...`
 - Pro: `nocopy` can be set, so Docker does not copy files from the image on first use and only `init` fills the storage.
 - Con: Docker keeps the options a volume was created with on each node. After a change of `STORAGE_DIR` the volume needs
   a new name, because we cannot log in to every node to delete the old one.
+- Con: Docker does not create the directory in `device`. If it is missing, the mount fails and neither `init` nor `shop`
+  can start, so `deploy.sh` creates the directories first.
 
 **Bind mounts in the service**
 
@@ -82,7 +84,8 @@ The `local` driver with `type: none`, `o: bind` and `device: ${STORAGE_DIR}/...`
 
 **A one-shot `init` service inside the stack (chosen)**
 
-- Pro: `docker stack deploy` alone gives a working shop (S2-D1).
+- Pro: `deploy.sh` alone turns an empty database into a working shop (S2-D1), once the database, its user and the
+  secrets exist.
 - Con: `init` has to be safe to run again on every deployment.
 
 **By hand after the deployment, as in Stage 1**
@@ -162,7 +165,13 @@ ADR 0002 stays valid for the local start.
 
 - The cluster gets a fixed set of about 1050 products with 1110 images (60 products have two). A trial selection gives
   about 224 MB with thumbnails, while all images take about 1.1 GB **[TO VERIFY V4]**.
-- `init` puts PrestaShop's default files into `img/` as well, because the mounted volume hides the ones in the image.
+- Each volume has its own directory on the shared storage. `deploy.sh` creates missing ones before it
+  deploys the stack, and `init`, which runs as root, gives them to `www-data`.
+- A mounted volume hides the files that the image has in the same place, so `init` fills all four volumes: PrestaShop's
+  default files, including the `.htaccess` files in `img/`, `upload/` and `download/`, the product images, and our
+  banner slides. Without the `.htaccess` files, Apache would serve customers' uploaded files to anyone with the address.
+- `init` ends each volume with a marker file, `.initialised`. It shows that the volume was filled completely, separately
+  from the marker in the database.
 - Backups are never kept on the cluster (#140): they would use the 500 MB, and hold customer data.
 
 ### Secrets
@@ -184,15 +193,52 @@ gitignored file, with `deploy/stack.env.example` in the repository.
 
 Swarm starts everything at once, so each service waits for what it needs:
 
-1. `init` waits for the database and takes a lock in it. If the "initialised" marker is there, it exits with 0. If there
-   are tables but no marker, it stops with an error and deletes nothing. Otherwise it loads the data and writes the
-   marker last.
-2. `shop` waits for the database and the marker, creates its configuration files and starts Apache. It never installs
-   PrestaShop or changes the schema.
+1. `init` runs on every deployment. It waits for the database, takes a lock in it and checks the markers:
+
+   | Database | Volumes | What `init` does |
+   |---|---|---|
+   | No tables | Any | Fills the volumes, loads the data, writes the marker in the database last |
+   | Tables, no marker | Any | Stops with an error and deletes nothing |
+   | Marker | All have the marker file | Exits with 0 |
+   | Marker | A marker file is missing | Restores the files of that volume only, and does not change the database |
+
+2. `shop` waits for the database and the marker in it, creates its configuration files, applies the settings described
+   below and starts Apache. It never installs PrestaShop or loads the data.
 3. `proxy` and `mailpit` do not wait. Until the shop is ready, the proxy answers 502.
 
-The `start_period` of the shop's healthcheck has to be longer than the first run of `init` (limit: 20 minutes), or Swarm
-would keep restarting a shop that is only waiting **[TO VERIFY V8]**.
+Files restored by `init` come from the image and the snapshot. Files added later, such as customers' uploads, come back
+only from a backup (#140).
+
+`shop` waits for the marker for about a minute and then exits with an error, so Swarm starts it again until `init` is
+done. Failed `shop` tasks during the first deployment are therefore normal, and `deploy.sh` waits for the healthy shop
+instead of stopping at them. The `start_period` of the healthcheck only has to cover this wait and the settings, a few
+minutes. A `start_period` longer than the first run of `init` (limit: 20 minutes) would also apply to every later
+update, and a broken image would be rolled back only after that time **[TO VERIFY V8]**.
+
+### Settings stored in the database
+
+Many settings are in the database, so a new variable, secret or image does not change them by itself. `shop` applies
+them on every start, before Apache:
+
+| Setting | Source | Applied by |
+|---|---|---|
+| Domain, port, SSL, mail server | Environment variables | The step planned in #129 |
+| Webservice key | Secret | `webservice.php` |
+| Admin password | Secret | A new script; it writes only if the password differs |
+| Content, delivery, payments and the rest of `shop-settings.php` | Image | `shop-content.php`, `configure-shop.php` |
+
+- To change one of them, change the variable, the image, or the version of the secret, and run `deploy.sh`. We cannot
+  run the scripts by hand as in Stage 1, because the shop may be on a node that we cannot log in to.
+- These scripts already update records in place (ADR 0005). They run under a database lock, so two containers never
+  apply settings at the same time.
+- With `start-first` the old container still serves customers at that moment and sees the new settings at once. A new
+  image may therefore only change settings in a way that the previous one can still read. After a change of the domain,
+  the old container redirects to the new one until it stops **[TO VERIFY V9]**.
+- A rollback brings back the image and the variables, but not the settings in the database, because the old container
+  was never restarted. After a rollback, `docker service update --force <stack>_shop` starts it again and applies its
+  own settings. This belongs in the runbook (#140).
+- A change made to these settings in the back office lasts only until the next start. That is already our rule
+  (ADR 0005).
 
 ### Replicas and updates
 
@@ -210,12 +256,12 @@ would keep restarting a shop that is only waiting **[TO VERIFY V8]**.
 |---|---|---|---|---|
 | V2 | The lecturer opens the shop at `localhost:<port>` through a tunnel | Ask the lecturer | Change the domain variable and create a new certificate | #125, #129 |
 | V3 | One port is enough for HTTP and HTTPS | `curl` in a local Swarm: 301 on HTTP, 200 on HTTPS | Publish a second port, chosen by the rule in the instructions | #128, #129 |
-| V4 | The product set and thumbnails take less than 300 MB | Build the set and measure `img/` | One image for every product, or fewer products (at least 1000) | #130 |
+| V4 | The product set and thumbnails take less than 300 MB | Build the set and measure `img/` | One image for every product except 50 that keep two (`check-catalog.sh` needs them), or fewer products (at least 1000 after variants are joined) | #130 |
 | V5 | PrestaShop, our modules and the data work on MySQL 5.7 | Clean install and E2E tests on `mysql:5.7` locally; load the prepared data there | Build the data on MySQL 5.7 instead of MariaDB, fix the queries that fail | #126, #130 |
 | V6 | The first limits are enough, and a request uses at most two database connections | `docker stats` and the number of our connections when idle, during E2E and during the load test | Change the limits and the number of Apache workers | #137, #138 |
 | V7 | Mailpit works behind the proxy with a password, also for the E2E tests | E2E run against a local Swarm | Publish a second port with a password, or run E2E without Mailpit | #128, #136 |
-| V8 | `replicated-job`, `nocopy` volumes and a long `start_period` work as described in `docker stack deploy` | Deploy twice in a local Swarm, then on the cluster | `init` as a normal service with `restart_policy: on-failure` | #128, #130 |
-| V9 | Two shop containers can run side by side with separate caches, including the combined CSS and JS files | Request the home page every second during an update, with the cache on | `order: stop-first`, with an interruption of at most 30 s | #137, #138 |
+| V8 | `replicated-job` runs again on every deployment, `nocopy` volumes work with `docker stack deploy`, and a `shop` that exits while waiting is started again until `init` is done | Deploy twice in a local Swarm, delete one volume's files and deploy again, then repeat on the cluster | `init` as a normal service with `restart_policy: on-failure`; a longer `start_period` for the first deployment only | #128, #130 |
+| V9 | Two shop containers can run side by side with separate caches, including the combined CSS and JS files, while the new one applies its settings | Request the home page and a cart every second during an update that also changes `shop-settings.php`, with the cache on | `order: stop-first`, with an interruption of at most 30 s | #137, #138 |
 | V10 | Images from NFS are fast enough | Lighthouse and the load test on the cluster | Let nginx cache the images | #138 |
 
 V1 (our own database user) was confirmed and is no longer an assumption. V2 needs an answer from the lecturer. V6 and
@@ -226,9 +272,12 @@ V10 need the cluster. The rest can be checked on our own computers, where a loca
 - #126: the image has two targets, one for the cluster without the installer and one for the local start.
 - #127: Mailpit and `init` are added to our images in GHCR. ADR 0006 expected Mailpit to come from Docker Hub.
 - #128: the volumes are named volumes with bind options, not the bind mounts that the issue rules out.
-- #129: on the cluster the certificate comes from a secret, so `15-generate-cert.sh` must not replace it.
+- #128: `deploy.sh` also creates the directories of the volumes.
+- #129: on the cluster the certificate comes from a secret, so `15-generate-cert.sh` must not replace it. The step that
+  applies the domain on every start also applies the Webservice key, the admin password and `shop-settings.php`.
 - #130: the archive has to fit in 500 MB, so it cannot be the current backup of about 0.96 GB. It needs the product set
-  described above, and data that loads on MySQL 5.7.
+  described above, and data that loads on MySQL 5.7. `init` fills four volumes, not only the product images, and marks
+  each of them. The domain, the admin password and the Webservice key are set by `shop` on every start, not by `init`.
 - #140: the volumes are on shared storage and not on a node, and the database is outside the stack, so `backup.sh` and
   `restore.sh` cannot use `docker compose exec` in a `db` container.
 - The shop survives the failure of any single node, but not of the storage or the database server. We cannot change
