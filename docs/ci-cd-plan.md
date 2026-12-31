@@ -121,7 +121,8 @@ CI-6 and CI-8 test things that have no issue yet. These need their own issues:
 
 ### Stage 2 notes
 
-CI-5 prepares the image, but these are still open for the cluster:
+CI-5 prepares the image. These points were open for the cluster and are answered in
+[ADR 0015](adr/0015-swarm-stack-architecture.md):
 
 - `docker stack deploy` ignores `build:` and `depends_on` conditions, so the stack needs a registry image and its own
   start-up ordering.

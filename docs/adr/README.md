@@ -20,6 +20,7 @@ as "Superseded by NNNN".
 - [0012. What a backup contains, and what the settings export is](0012-backup-contents-and-settings-export.md)
 - [0013. Promotion end date kept outside the specific price](0013-promotion-end-date-outside-the-specific-price.md)
 - [0014. Brand pages: scraped text, FAQ storage and import into manufacturers](0014-brand-pages.md)
+- [0015. Architecture of the Docker Swarm stack](0015-swarm-stack-architecture.md)
 
 ## Template
 
