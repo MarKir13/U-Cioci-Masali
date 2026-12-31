@@ -38,8 +38,8 @@ git -C <worktree> log --oneline origin/main..HEAD
   and blocking. If this is a re-review, check each earlier point against the current head and say
   which are fixed (with the commit) and which are not.
 - Read the worktree's `AGENTS.md` in full. It is the checklist: hard rules, known pitfalls, the
-  Stage 1 requirements (W1–W4, D1–D6), metrics and the acceptance rules. Also read the ADRs in
-  `docs/adr/` that the change touches.
+  requirements of Stage 1 (W1–W4, D1–D6) and Stage 2 (S2-W1–S2-W4, S2-D1–S2-D6), metrics and the
+  acceptance rules. Also read the ADRs in `docs/adr/` that the change touches.
 - Read the changed files in full, not just the hunks, and the code that calls them.
 
 ## Step 2: run the offline checks
@@ -120,13 +120,13 @@ Go through all of these. Report only what applies to this PR.
 - GitHub Actions: `pull_request_target`, `${{ github.event.* }}` interpolated into `run:`, broad
   `permissions:`, actions not pinned to a version, pushes or publishes reachable from a PR.
 - The legal limit: nothing may make the shop with scraped data publicly reachable (no tunnels, public
-  hosting or deploy targets).
+  hosting or deploy targets other than the student cluster behind the VPN).
 
 **Scalability and Stage 2**
 - Behaviour at full size: 2167 products, 314 categories, 1000+ products imported within 30 minutes,
   images within limits. Look for per-item queries or requests in loops, everything loaded into
   memory, quadratic loops, missing pagination.
-- Docker Swarm on `linux/amd64` later: bind mounts to repository paths, `container_name`, `build:`-only
+- Docker Swarm on `linux/amd64`: bind mounts to repository paths, `container_name`, `build:`-only
   services, host-specific paths, state written inside containers instead of volumes, assumptions that
   there is one replica, images built locally rather than by `publish.yml`.
 - Clean clone to a working shop with data in 15 minutes or less; E2E run in 5 minutes or less.
