@@ -1,6 +1,6 @@
 # 0015. Architecture of the Docker Swarm stack
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-29
 - Authors: Piotr Bortnowski
 
