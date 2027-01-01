@@ -133,7 +133,7 @@ docker compose -f "$compose" exec -T shop sh -c '
 
 echo "4/5 Setting the shop domain..."
 # The backup may come from a shop on another port or host. PS_DOMAIN of the running shop
-# container is "localhost:<HTTPS_PORT>" (compose.yaml); PrestaShop redirects any other host to it.
+# container is "<SHOP_HOST>:<HTTPS_PORT>" (compose.yaml); PrestaShop redirects any other host to it.
 domain=$(docker compose -f "$compose" exec -T shop printenv PS_DOMAIN | tr -d '\r')
 if [ -z "$domain" ]; then
   echo "Could not read PS_DOMAIN from the shop container." >&2

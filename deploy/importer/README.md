@@ -26,7 +26,7 @@ docker compose -f deploy/compose.yaml --profile init run --rm --build importer
 
 `--profile init` is needed because the `importer` service is not started by `up`. Compose waits until the shop is
 healthy, builds the image the first time, runs one import and removes the container. The importer uses the API key
-`PS_WEBSERVICE_KEY` and the shop's domain `localhost:<HTTPS_PORT>` from `deploy/.env`.
+`PS_WEBSERVICE_KEY` and the shop's domain `<SHOP_HOST>:<HTTPS_PORT>` from `deploy/.env`.
 
 | Option | Meaning |
 |---|---|

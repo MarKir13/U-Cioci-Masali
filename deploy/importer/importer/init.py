@@ -28,6 +28,7 @@ import requests
 from . import data, mapping
 from .__main__ import main as run_importer
 from .__main__ import setup_logging
+from .config import shop_domain
 
 log = logging.getLogger("importer")
 
@@ -49,8 +50,8 @@ SUBSET = Archive("subset-images.tar.gz", "91e65d55c55e553eebe5a4955d78bfb5cc699d
 
 # The shop on the Compose network. Apache starts only after the install and the post-install scripts, so an answer
 # means the shop is ready: the same test as the healthcheck in compose.yaml.
-SHOP_HOST = "shop"
-SHOP_URL = f"http://{SHOP_HOST}/"
+SHOP_CONTAINER = "shop"
+SHOP_URL = f"http://{SHOP_CONTAINER}/"
 # The healthcheck allows 10 minutes for the first install (start_period); a slow machine gets 5 more
 SHOP_WAIT_SECONDS = 15 * 60
 # "shop" does not resolve when its container is not running: then init stops instead of waiting 15 minutes
@@ -212,7 +213,7 @@ def check_shop_container(wait=SHOP_MISSING_SECONDS, clock=time.monotonic, sleep=
     deadline = clock() + wait
     while True:
         try:
-            resolve(SHOP_HOST, 80)
+            resolve(SHOP_CONTAINER, 80)
             return
         except OSError:
             if clock() >= deadline:
@@ -277,8 +278,7 @@ def main(argv: list[str] | None = None) -> int:
         importer_argv += ["--categories", ",".join(map(str, archive.categories))]
     code = run_importer(importer_argv)
     if code == 0:
-        port = os.environ.get("HTTPS_PORT", "8443")
-        log.info("init: done in %.0f s, the shop is at https://localhost:%s", time.monotonic() - started, port)
+        log.info("init: done in %.0f s, the shop is at https://%s", time.monotonic() - started, shop_domain())
     else:
         log.error("init: the import ended with exit code %d, see the messages above", code)
     return code

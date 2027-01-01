@@ -265,13 +265,16 @@ def test_in_ci_init_never_suggests_the_source_shop(data_dir, release, monkeypatc
     assert "never downloaded from the source shop" in console
 
 
-def test_init_runs_the_importer_with_the_subset_categories(data_dir, monkeypatch, no_shop_needed):
+def test_init_runs_the_importer_with_the_subset_categories(data_dir, monkeypatch, capsys, no_shop_needed):
     for name in ("1-1.jpg", "1-2.jpg"):
         (data_dir / "images" / name).write_bytes(b"x")
     monkeypatch.setattr(init, "SUBSET", init.Archive("subset-images.tar.gz", "", (8,)))
     monkeypatch.setattr(init, "wait_for_shop", lambda: None)
+    monkeypatch.setenv("SHOP_DOMAIN", "cluster.test:9443")
     calls = []
     monkeypatch.setattr(init, "run_importer", lambda argv: calls.append(argv) or 0)
     log_file = str(data_dir / "init.log")
     assert init.main(["--subset", "--workers", "4", "--data-dir", str(data_dir), "--log-file", log_file]) == 0
     assert calls == [["--data-dir", str(data_dir), "--log-file", log_file, "--workers", "4", "--categories", "8"]]
+    # It ends with the address to open
+    assert "the shop is at https://cluster.test:9443" in capsys.readouterr().err
