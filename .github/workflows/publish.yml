@@ -142,7 +142,7 @@ jobs:
           docker compose -f deploy/compose.yaml up -d --no-build --wait --wait-timeout 600
       - name: Check the running shop
         run: sh .github/scripts/smoke-test.sh
-      # Its content, and a start with empty volumes on the database of the shop above
+      # Its content, and its start with new settings on a copy of the database of the shop above
       - name: Test the published cluster image
         run: sh deploy/test-cluster-image.sh "$CLUSTER_IMAGE"
       - name: Container status and logs
