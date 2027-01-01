@@ -1,6 +1,8 @@
 #!/bin/sh
-# Tests the cluster image (shop/Dockerfile, target `cluster`) against the database of the running local shop: does it
-# start with empty volumes and a filled database, without changing the data (issue #126, ADR 0016)?
+# Tests the cluster image (shop/Dockerfile, target `cluster`), issue #126, ADR 0016. First its content: size, no
+# installer, no tests, no .env. Then a start against the database of the running local shop: does it start with empty
+# volumes and a filled database, without changing the data?
+# CI runs it on the published image (job `verify` in publish.yml).
 #
 # Usage, from the repo root, with the local shop running:
 #   docker build --platform linux/amd64 --target cluster -t ciocia-shop:cluster shop
@@ -88,6 +90,23 @@ docker run --rm "$image" php /opt/ciocia/scripts/cluster/generate-keys.php > "$s
 
 trap cleanup EXIT
 trap 'exit 1' INT TERM
+
+echo "0. What is in the image"
+check "Platform" "$(docker image inspect -f '{{.Os}}/{{.Architecture}}' "$image")" linux/amd64
+size=$(docker history --human=false --format '{{.Size}}' "$image" | awk '{ sum += $1 } END { printf "%d", sum / 1000000 }')
+check "Unpacked layers at most 1200 MB ($size MB)" "$([ "$size" -le 1200 ] && echo yes || echo no)" yes
+# Every layer, not only the finished file system: a file deleted in a later layer would still be in the image
+mkdir "$secrets/layers"
+docker save "$image" | tar -C "$secrets/layers" -xf -
+find "$secrets/layers" -type f | while read -r layer; do
+  tar -tf "$layer" 2> /dev/null || true # the other files in there are JSON, not layers
+done > "$secrets/files.txt"
+rm -rf "$secrets/layers"
+check "Layers contain the shop" "$(grep -c '^var/www/html/index.php$' "$secrets/files.txt")" 1
+unwanted=$(grep -E '^var/www/html/install/|^(var/www/html|opt)/.*/tests/|(^|/)\.env$' "$secrets/files.txt" |
+  grep -v '/node_modules/' | head -5 || true)
+check "Installer, tests or .env in any layer" "${unwanted:-none}" none
+
 compose stop shop > /dev/null 2>&1
 
 echo "1. Without the marker of init the shop must not start (takes a minute)"

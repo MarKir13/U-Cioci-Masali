@@ -76,15 +76,11 @@ Both tags of each row are the same image.
 
 | Image | Tag | Same image |
 |---|---|---|
-| Shop | \`$IMAGES/shop:$TAG\` | \`$IMAGES/shop:sha-$short\` |
+| Shop, for the cluster | \`$IMAGES/shop:$TAG\` | \`$IMAGES/shop:sha-$short\` |
 | Proxy | \`$IMAGES/proxy:$TAG\` | \`$IMAGES/proxy:sha-$short\` |
 
-To run them instead of building, from the clone:
-
-\`\`\`sh
-SHOP_IMAGE=$IMAGES/shop:$TAG PROXY_IMAGE=$IMAGES/proxy:$TAG \\
-  docker compose -f deploy/compose.yaml up -d --no-build
-\`\`\`
+The shop image has no installer and needs a filled database, so it runs only in the Docker Swarm stack. The local start
+above builds its own.
 
 ## Checks of this commit
 

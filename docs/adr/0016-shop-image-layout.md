@@ -70,6 +70,13 @@ Proposed: a multi-stage `shop/Dockerfile` with these stages:
 `local` is the last stage, so a build without `--target` still gives the Stage 1 image. `shop/.dockerignore` keeps the
 tests of our modules out of both.
 
+### Which image is published
+
+Only `cluster`, as `ghcr.io/markir13/u-cioci-masali/shop`. S2-W1 allows no installer in the images and at most 1.2 GB,
+which an image built from `local` would break, and every published image has to pass the vulnerability scan (S2-D2).
+`local` is built where it is needed: by `up -d --build` and by CI. `verify` in `publish.yml` installs a local shop and
+then tests the published cluster image on its database, with `deploy/test-cluster-image.sh`.
+
 ### Start of the cluster container
 
 `shop/scripts/cluster/entrypoint.sh` runs these steps and never installs PrestaShop or changes the database:
@@ -97,4 +104,5 @@ tests of our modules out of both.
     entrypoint generates them at every start, which makes each start a little longer.
 - The step that applies the domain and other settings (#129) has to run before step 4, because the generated files
   contain the domain.
-- `compose.yaml` and `publish.yml` have to name the target they build.
+- The published shop image can no longer be started with `compose.yaml` and `SHOP_IMAGE`, as ADR 0006 describes. Tags
+  made before this change, such as `etap1`, still can.
