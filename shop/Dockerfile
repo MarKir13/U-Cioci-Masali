@@ -96,11 +96,14 @@ COPY --from=shop-files --chown=www-data:www-data /tmp/data-ps/prestashop/ /var/w
 COPY --chown=www-data:www-data config/shop-settings.php /opt/ciocia/config/shop-settings.php
 COPY --chown=www-data:www-data scripts/setup/ /opt/ciocia/scripts/setup/
 
+# The start of the container: creates parameters.php and the other files the installer makes in `local`
+COPY --chmod=755 scripts/cluster/ /opt/ciocia/scripts/cluster/
+
 WORKDIR /var/www/html
 EXPOSE 80
 # Apache finishes the requests it is serving before it stops
 STOPSIGNAL SIGWINCH
-# Only starts Apache for now. Our own entrypoint, which creates parameters.php, comes in the next step of #126.
+ENTRYPOINT ["/opt/ciocia/scripts/cluster/entrypoint.sh"]
 CMD ["apache2-foreground"]
 
 # ---- local: Stage 1 start and CI, with the automatic installer. Keep it last (see the top) ----

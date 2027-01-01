@@ -70,6 +70,22 @@ Proposed: a multi-stage `shop/Dockerfile` with these stages:
 `local` is the last stage, so a build without `--target` still gives the Stage 1 image. `shop/.dockerignore` keeps the
 tests of our modules out of both.
 
+### Start of the cluster container
+
+`shop/scripts/cluster/entrypoint.sh` runs these steps and never installs PrestaShop or changes the database:
+
+1. Write `parameters.php` from environment variables and `/run/secrets/*`. A secret wins over a variable of the same
+   name (`db_password`, `DB_PASSWORD`).
+2. Rename the back office folder to `PS_FOLDER_ADMIN`.
+3. Wait up to a minute for the database and for the marker of `init`, then stop with an error (ADR 0015).
+4. Generate `.htaccess`, `robots.txt` and the e-mail templates from the data.
+5. `exec` Apache, so it receives the stop signal.
+
+- **Marker of `init`:** a row `CIOCIA_INIT_DONE` in `ps_configuration`. `init` (#130) writes it as its very last step.
+- **Keys:** one secret, `shop_keys`, holds all of PrestaShop's keys as JSON, made once by `generate-keys.php`. One
+  secret is easier to create and replace than six, and the keys are only ever changed together. All containers share
+  them, so customers stay logged in after an update.
+
 ## Consequences
 
 - A new PrestaShop or PHP version is changed in one place, `base`. If it moves to another Debian release, the base of
@@ -78,5 +94,7 @@ tests of our modules out of both.
   - The Polish translations are downloaded during the build, from the same address the installer uses. If that server
     does not answer, the build fails, not the start of the shop.
   - The e-mail templates in `mails/pl` contain the shop's address (links to icons), so they cannot be in the image. The
-    entrypoint generates them from the translations, together with `.htaccess` and `parameters.php`.
+    entrypoint generates them at every start, which makes each start a little longer.
+- The step that applies the domain and other settings (#129) has to run before step 4, because the generated files
+  contain the domain.
 - `compose.yaml` and `publish.yml` have to name the target they build.
