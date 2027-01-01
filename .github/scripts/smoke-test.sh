@@ -3,13 +3,14 @@
 # Webservice API from inside the Compose network, the way the importer reaches it.
 # CI runs it after `docker compose up --wait` (job `smoke` in .github/workflows/ci.yml).
 # Locally, with the shop running, from the repository root: sh .github/scripts/smoke-test.sh
-# Ports come from HTTP_PORT and HTTPS_PORT, as in deploy/.env (default 8080 and 8443).
+# The address comes from SHOP_HOST, HTTP_PORT and HTTPS_PORT, as in deploy/.env (default localhost, 8080 and 8443).
 # Reports every check, then exits 1 if any failed.
 set -eu
 
+SHOP_HOST=${SHOP_HOST:-localhost}
 HTTP_PORT=${HTTP_PORT:-8080}
 HTTPS_PORT=${HTTPS_PORT:-8443}
-BASE="https://localhost:$HTTPS_PORT"
+BASE="https://$SHOP_HOST:$HTTPS_PORT"
 
 failures=0
 pass() { echo "OK    $1"; }
@@ -39,7 +40,9 @@ check_page() {
 }
 
 # W3: HTTP answers 301 to HTTPS and keeps the published port (ADR 0002)
-check_redirect "http://localhost:$HTTP_PORT/" 301 "$BASE/"
+check_redirect "http://$SHOP_HOST:$HTTP_PORT/" 301 "$BASE/"
+# The same for plain HTTP sent to the HTTPS port, the only port we get on the cluster (ADR 0015)
+check_redirect "http://$SHOP_HOST:$HTTPS_PORT/kontakt?a=1" 301 "$BASE/kontakt?a=1"
 
 # The home page: TLS works, the proxy reaches the shop and PrestaShop renders the page.
 # With one language installed, PrestaShop puts no language prefix such as /pl/ in its URLs.
@@ -82,7 +85,7 @@ done
 # /api/... into a Windows path; elsewhere it does nothing.
 api_status() {
   MSYS_NO_PATHCONV=1 docker compose -f deploy/compose.yaml exec -T \
-    -e API_PATH="$1" -e API_KEY="$2" -e API_HOST="localhost:$HTTPS_PORT" shop sh -c '
+    -e API_PATH="$1" -e API_KEY="$2" -e API_HOST="$SHOP_HOST:$HTTPS_PORT" shop sh -c '
       case "$API_KEY" in
         env) auth="$PS_WEBSERVICE_KEY:" ;;
         none) auth="" ;;
