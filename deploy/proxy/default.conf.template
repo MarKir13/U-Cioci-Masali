@@ -29,6 +29,11 @@ server {
     ssl_certificate_key /etc/nginx/certs/shop.key;
     ssl_protocols       TLSv1.2 TLSv1.3;
 
+    # Plain HTTP sent to this port (http://localhost:8443) also gets 301 to HTTPS. 497 is nginx's own code for
+    # it, normally shown as "400 Bad Request". The cluster gives us one port, so there it is the only
+    # redirect (ADR 0015).
+    error_page 497 =301 https://$host:${HTTPS_PORT}$request_uri;
+
     # No HSTS on purpose: a self-signed cert on localhost would make browsers force HTTPS
     # for every other local project on localhost.
 
@@ -47,8 +52,15 @@ server {
         return 404;
     }
 
+    # Docker's own DNS server, at this address in every Compose and Swarm network. With the name in a variable,
+    # nginx looks up `shop` while it runs and keeps the answer for 10 s. With the name written in proxy_pass it
+    # would do it only once, at its start: it would not start before the shop, and a recreated shop (new IP
+    # address) would give 502 until the proxy is restarted.
+    resolver 127.0.0.11 valid=10s ipv6=off;
+    set $shop_address http://shop:80;
+
     location / {
-        proxy_pass http://shop:80;
+        proxy_pass $shop_address;
 
         # $http_host keeps the port (localhost:8443), so PrestaShop sees its own domain
         proxy_set_header Host              $http_host;

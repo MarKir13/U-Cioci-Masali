@@ -98,7 +98,7 @@ Run from the repository root unless noted.
 | E2E stability, 3 runs in a row (from `tests/`; same seed, run `npm test` 3 times for different picks) | `npm test -- --repeat-each=3` |
 | E2E stability as in CI: 3 runs, each with its own seed, reports in `tests/e2e-runs/run-<n>/` (from the root, after the E2E setup) | `sh .github/scripts/e2e-runs.sh 3` |
 | Open the last E2E report (from `tests/`) | `npm run report` |
-| Smoke test of the running shop (ports from `HTTP_PORT`, `HTTPS_PORT`) | `sh .github/scripts/smoke-test.sh` |
+| Smoke test of the running shop (address from `SHOP_HOST`, `HTTP_PORT`, `HTTPS_PORT`) | `sh .github/scripts/smoke-test.sh` |
 | Catalogue metrics of the running shop, with SQL (W3, D3; `--record` adds them to the acceptance table) | `sh .github/scripts/check-catalog.sh` |
 | Acceptance crawl (200+ pages, 10 products against the source data) and console errors (from `tests/`, full data; `ACCEPTANCE_PAGES=30` for a quick try) | `npm run acceptance` |
 | Lighthouse on desktop, reports in `tests/acceptance-report/lighthouse/` (after the E2E setup: uses its Chromium) | `sh .github/scripts/lighthouse.sh` |
@@ -174,9 +174,14 @@ Documentation is in English, except `docs/AI_LOG.md`.
   page IDs.
 - `PS_COUNTRY` must be lowercase (`pl`): the installer loads `localization/<value>.xml`, and with `PL` it silently
   falls back to EUR/USD and no VAT rates.
+- The shop's address is `SHOP_HOST` and `HTTPS_PORT` from `deploy/.env`; `compose.yaml` passes them on as `PS_DOMAIN`
+  (shop) and `SHOP_DOMAIN` (importer). Never write `localhost` into code that runs on the cluster. The proxy makes a new
+  certificate when `SHOP_HOST` changes, but never touches one from the secrets `tls_cert` and `tls_key`. Its
+  `proxy_pass` takes the address from a variable on purpose: with the name written out, nginx would look the shop up
+  only once, and a recreated shop would give 502.
 - The Webservice API is reachable only inside the Compose network: the proxy answers 404 for `/api/` and
   `/webservice/`. Call `http://shop/api/...` with the key as the Basic auth user and the headers
-  `Host: localhost:<HTTPS_PORT>` (required, any other host gets 302) and `X-Forwarded-Proto: https` (as the proxy
+  `Host: <SHOP_HOST>:<HTTPS_PORT>` (required, any other host gets 302) and `X-Forwarded-Proto: https` (as the proxy
   sends it); never put the key in the URL (`?ws_key=`), since
   URLs reach the access log. To try it by hand, run curl in the shop container with its own `$PS_WEBSERVICE_KEY`.
   In committed files write `auth="$KEY:"` and then `curl -u "$auth"`: gitleaks (rule `curl-auth-user`) reports

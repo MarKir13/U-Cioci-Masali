@@ -186,7 +186,7 @@ def main(argv: list[str] | None = None) -> int:
         api.check()
     except ApiError as error:
         hints = {
-            302: f"the shop redirects: SHOP_DOMAIN/HTTPS_PORT must give its own domain (now {config.shop_domain})",
+            302: f"the shop redirects: SHOP_DOMAIN must be its own domain (now {config.shop_domain})",
             401: "the key was refused: check PS_WEBSERVICE_KEY and run post-install/40-webservice.sh",
             503: "the Webservice API is off: run post-install/40-webservice.sh",
         }

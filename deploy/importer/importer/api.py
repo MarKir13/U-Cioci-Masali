@@ -4,7 +4,7 @@ The importer runs on the Compose network and calls the shop directly over HTTP (
 way PR #79 set it up (shop/scripts/setup/webservice.php):
 - the key is the HTTP Basic auth user, with an empty password. Never put it in the URL (?ws_key=),
   because URLs are written to the access log;
-- `Host` must be the shop's own domain (localhost:<HTTPS_PORT>), or PrestaShop answers 302;
+- `Host` must be the shop's own domain (SHOP_DOMAIN, such as localhost:8443), or PrestaShop answers 302;
 - `X-Forwarded-Proto: https` makes the request look the same as one that came through the proxy.
 
 Reads ask for JSON (output_format=JSON). Writes are sent as XML, the format the API accepts.

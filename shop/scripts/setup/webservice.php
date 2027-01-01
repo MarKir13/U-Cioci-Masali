@@ -10,7 +10,7 @@
 // How the importer reaches the API: plain HTTP inside the Compose network, http://shop/api/<resource>,
 // with the key as the HTTP Basic auth user and an empty password, and with the two headers the proxy
 // sends for every browser request:
-//   Host: localhost:<HTTPS_PORT>   Required. PrestaShop answers any other host (such as "shop") with
+//   Host: <SHOP_HOST>:<HTTPS_PORT> Required. PrestaShop answers any other host (such as "shop") with
 //                                  302 to its own domain (PS_DOMAIN), tested on a fresh install.
 //   X-Forwarded-Proto: https       Not needed by the API (the same 200 and the same https links without
 //                                  it), sent anyway so the request is the same as one from the proxy.

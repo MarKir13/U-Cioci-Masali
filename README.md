@@ -63,8 +63,16 @@ Requirements: [Docker Desktop](https://www.docker.com/products/docker-desktop/) 
 The `proxy` container (nginx, `deploy/proxy/`) is the only one with published ports. It ends TLS
 and passes requests to the shop over the internal Docker network. The certificate and key are
 generated into the `certs` volume, so they stay the same across `down` / `up` and are made again
-only after `down -v`. They are never stored in the repository. Design notes:
+only after `down -v` or a change of `SHOP_HOST`. They are never stored in the repository. Design notes:
 [ADR 0002](docs/adr/0002-https-proxy-with-self-signed-certificate.md).
+
+The shop's address is `https://<SHOP_HOST>:<HTTPS_PORT>`, both from `deploy/.env` (default `localhost` and 8443). The
+certificate, the redirect, the shop's domain and the importer all use them. Set them before the first start: the
+installer writes the domain to the database.
+
+Plain HTTP gets 301 to HTTPS on both ports, so `http://localhost:8443` works too. nginx looks up the address of
+the shop container while it runs, so the proxy needs no restart after the shop container is recreated. Until the
+shop answers, the proxy gives 502.
 
 Inside the Docker network the containers talk plain HTTP (proxy to shop, shop to database, and the importer
 to the shop API, see [Webservice API](#webservice-api)). That traffic never leaves the machine, and the shop has
@@ -218,7 +226,7 @@ sh deploy/restore.sh deploy/backups/ciocia-backup-<date>-<time>.tar.gz
 
 The restore replaces the database and the images of the running shop, so it asks you to type `yes`
 first; `--yes` before the archive skips the question. It then sets the shop domain to the current
-`HTTPS_PORT`, restarts `shop` and `proxy`, waits until the shop answers and prints how long it took.
+`SHOP_HOST` and `HTTPS_PORT`, restarts `shop` and `proxy`, waits until the shop answers and prints how long it took.
 The shop must be running and installed. After a restore, log in to the admin panel with the e-mail
 and password of the backed-up shop, because the admin account is part of the database.
 
@@ -553,7 +561,7 @@ runs `docker compose up -d --build --wait`, which waits until the shop container
 [`.github/scripts/smoke-test.sh`](.github/scripts/smoke-test.sh) against it and removes everything with `down -v`.
 The script checks, through the HTTPS proxy:
 
-- HTTP answers 301 to `https://localhost:<HTTPS_PORT>/`;
+- HTTP answers 301 to `https://<SHOP_HOST>:<HTTPS_PORT>/`, on the HTTP port and on the HTTPS port;
 - the home page answers 200 as UTF-8 HTML, in Polish (`lang="pl-PL"`), with the `ciocia` theme;
 - the header shows a free delivery threshold above 0, which is only there if `post-install/30-configure-shop.sh` ran.
   A failed configuration script does not stop the shop: the container restarts and starts without it;
@@ -630,6 +638,29 @@ give them to an AI tool:
 docker run --rm <shop image> php /opt/ciocia/scripts/cluster/generate-keys.php | docker secret create <name> -
 ```
 
+### Proxy image on the cluster
+
+The proxy takes the same variables as in `compose.yaml`: `SHOP_HOST` and `HTTPS_PORT`, the address in the browser. On the
+cluster its certificate comes from two Docker secrets, which the container reads as `/run/secrets/tls_cert` and
+`/run/secrets/tls_key`. It then generates nothing, and warns in its log if the certificate is not for `SHOP_HOST`.
+With only one of the two secrets it stops with an error.
+
+Make the certificate once per address, outside the repository, with the script of the proxy image. `docker secret`
+needs a Docker that is connected to the cluster. `--user` makes the files yours: without it, on Linux, the key could be
+read only by root. In Git Bash put `MSYS_NO_PATHCONV=1` in front of `docker run`.
+
+```sh
+mkdir -p "$HOME/ciocia-certs"
+docker run --rm --user "$(id -u):$(id -g)" -e SHOP_HOST=<address without the port> \
+  -v "$HOME/ciocia-certs:/etc/nginx/certs" \
+  --entrypoint /docker-entrypoint.d/15-generate-cert.sh <proxy image>
+docker secret create <stack>_tls_cert_v1 "$HOME/ciocia-certs/shop.crt"
+docker secret create <stack>_tls_key_v1 "$HOME/ciocia-certs/shop.key"
+```
+
+Then delete the folder. Never commit the key and never give it to an AI tool. A new address needs a new
+certificate, so new secrets with the next version in their names.
+
 ### Running the checks locally
 
 To run the same checks locally, install the tools once. The linters run in Docker; ESLint needs Node.js 20.19+, 22.13+
@@ -657,7 +688,7 @@ npm ci
 | Omnibus rule test | `docker run --rm -v "$PWD:/repo:ro" -w /repo php:8.1.34-cli php shop/modules/ciociaomnibus/tests/OmnibusRuleTest.php` |
 | Family tiles test | `docker run --rm -v "$PWD:/repo:ro" -w /repo php:8.1.34-cli php shop/modules/ciociafamily/tests/FamilyTilesTest.php` |
 | JavaScript | `npx eslint` |
-| Smoke test of the running shop (ports from `HTTP_PORT` and `HTTPS_PORT`, default 8080 and 8443) | `sh .github/scripts/smoke-test.sh` |
+| Smoke test of the running shop (address from `SHOP_HOST`, `HTTP_PORT` and `HTTPS_PORT`, default `localhost`, 8080 and 8443) | `sh .github/scripts/smoke-test.sh` |
 | Test of the cluster image, built before ([Cluster image of the shop](#cluster-image-of-the-shop)) | `sh deploy/test-cluster-image.sh` |
 
 In Git Bash on Windows, put `MSYS_NO_PATHCONV=1` in front of `docker run`, or in front of `xargs` where the command

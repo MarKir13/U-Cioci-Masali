@@ -12,6 +12,14 @@ def test_the_key_is_not_in_the_printed_settings(monkeypatch):
     assert "fake" not in repr(config)
 
 
+def test_the_shop_domain_comes_from_the_environment(monkeypatch):
+    monkeypatch.setenv("PS_WEBSERVICE_KEY", "fake")
+    monkeypatch.delenv("SHOP_DOMAIN", raising=False)
+    assert Config.from_environment().shop_domain == "localhost:8443"
+    monkeypatch.setenv("SHOP_DOMAIN", "cluster.test:9443")
+    assert Config.from_environment().shop_domain == "cluster.test:9443"
+
+
 def test_without_a_key_the_import_does_not_start_and_exits_with_2(monkeypatch, tmp_path):
     monkeypatch.delenv("PS_WEBSERVICE_KEY", raising=False)
     log_file = tmp_path / "importer.log"
