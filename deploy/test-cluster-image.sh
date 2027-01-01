@@ -62,8 +62,6 @@ cleanup() {
   remove_marker || true
   rm -rf "$secrets"
   compose start shop > /dev/null 2>&1 || true
-  # The proxy looks up the shop's address only at its start
-  compose restart proxy > /dev/null 2>&1 || true
 }
 
 # As on the cluster: secrets as files, and the four volumes empty (nocopy: not filled from the image)
