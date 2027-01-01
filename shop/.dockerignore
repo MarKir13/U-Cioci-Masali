@@ -1,0 +1,11 @@
+# Never sent to the Docker build, so these files cannot end up in any layer of the shop image (S2-W1).
+
+# Tests of our modules. CI runs them from the repository (ci.yml, infra-lint), not from the image.
+modules/*/tests/
+
+# Secrets and local files
+**/.env
+**/.env.*
+**/.DS_Store
+**/.git
+**/node_modules/

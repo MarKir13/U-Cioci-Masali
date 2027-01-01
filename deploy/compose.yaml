@@ -21,9 +21,12 @@ services:
       retries: 20
 
   shop:
-    build: ../shop
-    # Without SHOP_IMAGE: built locally (--build) and tagged ciocia-shop:local. With it, for
-    # example the image CI published to GHCR, run with --no-build to use that image instead.
+    build:
+      context: ../shop
+      # The image with the automatic installer. The other target, `cluster`, is for Docker Swarm (ADR 0016)
+      target: local
+    # Built locally (--build) and tagged ciocia-shop:local. SHOP_IMAGE gives it another name, for a second local
+    # stack. The `shop` image in GHCR does not work here: it is for the cluster and has no installer (ADR 0016).
     image: ${SHOP_IMAGE:-ciocia-shop:local}
     restart: unless-stopped
     depends_on:
@@ -76,7 +79,7 @@ services:
 
   proxy:
     build: ./proxy
-    # Same as SHOP_IMAGE above
+    # Built locally, or with PROXY_IMAGE and --no-build the one CI published to GHCR
     image: ${PROXY_IMAGE:-ciocia-proxy:local}
     restart: unless-stopped
     depends_on:

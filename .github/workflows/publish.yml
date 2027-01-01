@@ -1,10 +1,11 @@
 name: Publish images
 
 # Builds the shop and proxy images for linux/amd64 and pushes them to GitHub's registry (GHCR),
-# so the Stage 2 cluster can pull them. Only main and etap* tags push; pull requests and manual runs
-# from any other branch only build. An etap* tag (the version handed in for grading, such as etap1)
-# must point to a commit on main; it also gets a GitHub Release (job `release`). Steps in the README,
-# "Handing in a stage".
+# so the Stage 2 cluster can pull them. The shop image is the one for the cluster (target `cluster`, ADR 0016).
+# The local one holds the installer, so it is never published: `up -d --build` builds it.
+# Only main and etap* tags push; pull requests and manual runs from any other branch only build. An etap* tag
+# (the version handed in for grading, such as etap1) must point to a commit on main; it also gets a GitHub
+# Release (job `release`). Steps in the README, "Handing in a stage".
 on:
   push:
     branches: [main]
@@ -36,6 +37,8 @@ jobs:
         include:
           - image: shop
             context: shop
+            target: cluster
+          # No target: this Dockerfile has one stage, and an empty target means the last one
           - image: proxy
             context: deploy/proxy
     runs-on: ubuntu-24.04
@@ -88,6 +91,7 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: ${{ matrix.context }}
+          target: ${{ matrix.target }}
           platforms: linux/amd64
           push: ${{ env.PUBLISH == 'true' }}
           tags: ${{ steps.meta.outputs.tags }}
@@ -100,40 +104,47 @@ jobs:
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}
 
   # On main (a push or a manual run) and on etap* tags: pull the images just pushed, without logging in,
-  # and smoke-test them. This is how Stage 2 nodes get them, so the packages must be public. On a tag it
-  # checks the images that are handed in. Skipped if either build failed, since `needs: build` waits for both.
+  # and test them. This is how Stage 2 nodes get them, so the packages must be public. The shop image has no
+  # installer, so it needs a filled database: the local shop, built here from the same commit, provides it. On a
+  # tag this checks the images that are handed in. Skipped if either build failed, since `needs: build` waits for both.
   verify:
     needs: build
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/etap')
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       # The sha- tag of this commit (7 characters, as metadata-action makes it). Not `main`, which
       # a newer push could move in the meantime. GITHUB_ENV passes the variables to later steps.
+      # CLUSTER_IMAGE, not SHOP_IMAGE: compose.yaml would start SHOP_IMAGE, and this image cannot install a shop.
       - name: Images of this commit
         run: |
-          echo "SHOP_IMAGE=ghcr.io/markir13/u-cioci-masali/shop:sha-${GITHUB_SHA:0:7}" >> "$GITHUB_ENV"
+          echo "CLUSTER_IMAGE=ghcr.io/markir13/u-cioci-masali/shop:sha-${GITHUB_SHA:0:7}" >> "$GITHUB_ENV"
           echo "PROXY_IMAGE=ghcr.io/markir13/u-cioci-masali/proxy:sha-${GITHUB_SHA:0:7}" >> "$GITHUB_ENV"
       - name: Pull without logging in
         run: |
-          docker pull "$SHOP_IMAGE"
+          docker pull "$CLUSTER_IMAGE"
           docker pull "$PROXY_IMAGE"
       - name: Built for linux/amd64
         run: |
-          for image in "$SHOP_IMAGE" "$PROXY_IMAGE"; do
+          for image in "$CLUSTER_IMAGE" "$PROXY_IMAGE"; do
             platform=$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image")
             echo "$image: $platform"
             test "$platform" = "linux/amd64"
           done
       - name: Configure as in the README
         run: cp deploy/.env.example deploy/.env
-      # SHOP_IMAGE and PROXY_IMAGE from the environment win over deploy/.env. --no-build runs
-      # the pulled images instead of building from the repository.
-      - name: Start from the registry images and wait until ready
-        run: docker compose -f deploy/compose.yaml up -d --no-build --wait --wait-timeout 600
+      # PROXY_IMAGE from the environment wins over deploy/.env, and --no-build runs the pulled proxy. Only the
+      # shop is built.
+      - name: Start the local shop behind the published proxy
+        run: |
+          docker compose -f deploy/compose.yaml build shop
+          docker compose -f deploy/compose.yaml up -d --no-build --wait --wait-timeout 600
       - name: Check the running shop
         run: sh .github/scripts/smoke-test.sh
+      # Its content, and a start with empty volumes on the database of the shop above
+      - name: Test the published cluster image
+        run: sh deploy/test-cluster-image.sh "$CLUSTER_IMAGE"
       - name: Container status and logs
         if: failure()
         run: |
