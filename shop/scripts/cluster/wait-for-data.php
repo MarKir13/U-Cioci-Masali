@@ -11,26 +11,19 @@ const MARKER = 'CIOCIA_INIT_DONE';
 // enough not to delay a rollback (ADR 0015, "Start-up order").
 const TIMEOUT_SECONDS = 60;
 
-$dsn = sprintf('mysql:host=%s;port=%s;dbname=%s', setting('DB_SERVER'), setting('DB_PORT', '3306'), setting('DB_NAME'));
-$user = setting('DB_USER');
-$password = setting('DB_PASSWORD');
 $query = 'SELECT value FROM `' . setting('DB_PREFIX', 'ps_') . 'configuration` WHERE name = ' . "'" . MARKER . "'";
 
 $deadline = time() + TIMEOUT_SECONDS;
 $lastProblem = '';
 do {
     try {
-        $database = new PDO($dsn, $user, $password, [
-            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-            PDO::ATTR_TIMEOUT => 5,
-        ]);
-        if ($database->query($query)->fetchColumn()) {
+        if (database()->query($query)->fetchColumn()) {
             say('Database ready');
             exit(0);
         }
         $problem = 'the database has no ' . MARKER . ' yet, init has not finished';
     } catch (PDOException $exception) {
-        // No connection, or no tables yet. The message never contains the password.
+        // No connection, or no tables yet
         $problem = $exception->getMessage();
     }
     if ($problem !== $lastProblem) {

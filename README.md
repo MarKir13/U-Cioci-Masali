@@ -67,8 +67,9 @@ only after `down -v` or a change of `SHOP_HOST`. They are never stored in the re
 [ADR 0002](docs/adr/0002-https-proxy-with-self-signed-certificate.md).
 
 The shop's address is `https://<SHOP_HOST>:<HTTPS_PORT>`, both from `deploy/.env` (default `localhost` and 8443). The
-certificate, the redirect, the shop's domain and the importer all use them. Set them before the first start: the
-installer writes the domain to the database.
+certificate, the redirect, the shop's domain and the importer all use them. To move an installed shop, change them and
+run `up -d`: on every start the shop writes its domain to the database, and after a change it also makes `.htaccess`,
+`robots.txt` and the e-mail templates again, because they contain the address.
 
 Plain HTTP gets 301 to HTTPS on both ports, so `http://localhost:8443` works too. nginx looks up the address of
 the shop container while it runs, so the proxy needs no restart after the shop container is recreated. Until the
@@ -79,10 +80,9 @@ to the shop API, see [Webservice API](#webservice-api)). That traffic never leav
 no published port, so the only way in from outside is HTTPS through the proxy.
 
 > **Upgrading an existing install** (from before HTTPS): in `deploy/.env` replace `SHOP_PORT`
-> with `HTTP_PORT=8080` and `HTTPS_PORT=8443` (see `deploy/.env.example`), then reinstall once with
-> `docker compose -f deploy/compose.yaml down -v` and `up -d --build`. The shop domain and SSL
-> settings are written to the database at install time, so the old install keeps redirecting to
-> plain HTTP.
+> with `HTTP_PORT=8080` and `HTTPS_PORT=8443` (see `deploy/.env.example`), then run
+> `docker compose -f deploy/compose.yaml up -d --build`. The start writes the new address to the
+> database and turns HTTPS on there.
 
 ### Everyday commands
 
@@ -131,6 +131,8 @@ docker compose -f deploy/compose.yaml exec shop sh /tmp/post-install-scripts/30-
 
 In Git Bash on Windows, put `MSYS_NO_PATHCONV=1` in front of the last two commands, or Git Bash
 rewrites the `/tmp/...` path. Design notes: [ADR 0005](docs/adr/0005-shop-data-set-by-php-setup-scripts.md).
+On the cluster both scripts run on every start of the shop, so there a new image is enough, see
+[Cluster image of the shop](#cluster-image-of-the-shop).
 
 > **Install made before these scripts existed** (prices in EUR, demo carriers, English demo pages):
 > run the commands above once. `configure-shop.php` also imports the Polish VAT groups that the old
@@ -415,7 +417,7 @@ The shop address comes from `BASE_URL` (default `https://localhost:8443`); the s
 | bash, Git Bash | `BASE_URL=https://localhost:8443 npm test` |
 | PowerShell | `$env:BASE_URL = "https://localhost:8443"; npm test` |
 
-The host in `BASE_URL` must be the shop's own domain (`PS_DOMAIN`, set at install time), because PrestaShop
+The host in `BASE_URL` must be the shop's own domain (`SHOP_HOST` and `HTTPS_PORT`), because PrestaShop
 redirects every other host name there. The smoke test fails if that happens.
 
 Steps 4 and 8 also check that the welcome e-mail and the order confirmation e-mail reach Mailpit, through its API at `MAILPIT_URL` (default
@@ -516,7 +518,7 @@ GitHub Actions runs six workflows:
 | [`ci.yml`](.github/workflows/ci.yml) | Every pull request and every push to `main` | `scraper`: ruff and the scraper unit tests. `repo-hygiene`: secrets (gitleaks) and repository limits over the history of `main` plus the PR. `infra-lint`: Dockerfiles, shell scripts, the compose file, PHP syntax and JavaScript (theme and E2E tests). `smoke`: a clean install of the shop, then `init --subset` twice (the second run must download nothing and create or delete nothing) and the smoke test again, then one run of the E2E suite on that data (report as the `e2e-reports` artifact), only when `changes` finds a change in `shop/`, `deploy/`, `scraper-results/`, `tests/` or the smoke and E2E scripts. So a PR that breaks the purchase scenario fails `ci-gate`. `ci-gate`: passes only if all jobs passed or were skipped |
 | [`pr-policy.yml`](.github/workflows/pr-policy.yml) | A pull request is opened, updated or relabelled | `ai-log`: a PR labelled `ai-assisted` must add or update a row in `docs/AI_LOG.md` |
 | [`secret-scan.yml`](.github/workflows/secret-scan.yml) | Nightly, or by hand from the Actions tab | Secrets and repository limits over every branch, the way the lecturer measures it |
-| [`publish.yml`](.github/workflows/publish.yml) | Every push to `main`, tags `etap*`, by hand; pull requests that change `shop/` or `deploy/proxy/` | `build`: the shop and proxy images for `linux/amd64`, pushed to GHCR only from `main` or an `etap*` tag; pull requests and manual runs on other branches only build; an `etap*` tag on a commit that is not on `main` fails before anything is pushed. `verify` (on `main` and `etap*` tags): pulls them without logging in, checks they are `amd64`, installs a local shop behind the published proxy (smoke test), then tests the published shop image on the database of that shop with [`test-cluster-image.sh`](deploy/test-cluster-image.sh). `release` (on `etap*` tags): the GitHub Release, see [Handing in a stage](#handing-in-a-stage). Not a required check |
+| [`publish.yml`](.github/workflows/publish.yml) | Every push to `main`, tags `etap*`, by hand; pull requests that change `shop/` or `deploy/proxy/` | `build`: the shop and proxy images for `linux/amd64`, pushed to GHCR only from `main` or an `etap*` tag; pull requests and manual runs on other branches only build; an `etap*` tag on a commit that is not on `main` fails before anything is pushed. `verify` (on `main` and `etap*` tags): pulls them without logging in, checks they are `amd64`, installs a local shop behind the published proxy (smoke test), then tests the published shop image on a copy of that shop's database with [`test-cluster-image.sh`](deploy/test-cluster-image.sh). `release` (on `etap*` tags): the GitHub Release, see [Handing in a stage](#handing-in-a-stage). Not a required check |
 | [`e2e.yml`](.github/workflows/e2e.yml) | Every push to `main`, nightly, by hand (with a number of runs, default 3) | W4 stability: starts the shop as in the README, runs `init --subset`, then the E2E suite 3 times in a row with [`e2e-runs.sh`](.github/scripts/e2e-runs.sh), each run with its own seed. Pull requests get one run in `smoke` instead. The run's summary page shows each run's seed, result and time. Not a required check |
 | [`acceptance.yml`](.github/workflows/acceptance.yml) | Only by hand from the Actions tab (with a "subset" checkbox for a quick try), before tagging a stage | The lecturer's metrics on a clean start with all products, about an hour: the time from a clean clone to a shop with data, a second init that changes nothing, the catalogue numbers, 250 crawled pages without 4xx/5xx, 10 products against the source data, console errors, Lighthouse, a backup restored onto a clean environment, and 3 E2E runs on the restored shop. The run's summary page has a table with every check's value, limit and result, and the run fails if any check failed. See [Acceptance checks](#acceptance-checks). Not a required check |
 
@@ -611,28 +613,46 @@ docker build --platform linux/amd64 --target cluster -t ciocia-shop:cluster shop
 sh deploy/test-cluster-image.sh
 ```
 
-The test takes about 3 minutes. It checks the size and that no layer holds the installer, tests or a `.env` file, then
-starts the image with empty volumes on the database of the local shop and checks that the data did not change and the
-shop works. The local shop is stopped meanwhile and started again at the end.
+The test takes about 3 minutes. It checks the size and that no layer holds the installer, tests or a `.env` file. Then
+it starts the image on a copy of the local shop's database, with another address, new secrets and a changed
+`shop-settings.php`, and checks that the shop uses them and that no table gained or lost a row. The local shop is only
+read and keeps running.
 
-At its start the container creates `parameters.php`, `.htaccess`, `robots.txt` and the e-mail templates, and never
-installs or changes anything in the database (`shop/scripts/cluster/`). Each setting is an environment variable, or a
-Docker secret with the same name in lowercase, which wins:
+On every start (`shop/scripts/cluster/entrypoint.sh`) the container:
+
+1. writes `parameters.php` and waits for the database;
+2. applies the settings that are stored in the database (`apply-settings.php`): the domain, the content and settings
+   from `shop-settings.php`, the Webservice key and the back office password. They are updated in place, so customers,
+   orders and products stay as they are. A lock in the database lets only one container do this at a time;
+3. creates `.htaccess`, `robots.txt` and the e-mail templates, and starts Apache.
+
+If a step fails, the container stops with `[setup] FAILED` or the reason in its log, and Apache does not start. To change
+a setting, change the variable, the secret or the image and update the service. A change made in the back office lasts
+only until the next start.
+
+Each setting is an environment variable. Those marked with a secret can also be a Docker secret with that name, which
+wins:
 
 | Setting | Meaning |
 |---|---|
+| `PS_DOMAIN` | The shop's address in the browser without `https://`, such as `name:8443`: `SHOP_HOST` and `HTTPS_PORT` of the proxy |
+| `PS_ENABLE_SSL` | Optional: `0` turns HTTPS off in the shop. On by default |
+| `MAIL_SERVER`, `MAIL_PORT` | Optional: the SMTP server, without a login or encryption. Default `mailpit` and 1025 |
+| `ADMIN_MAIL` | Login of the back office account. It changes the oldest account with full rights, and never adds one |
+| `ADMIN_PASSWORD` | Its password. On the cluster the secret `admin_password` |
+| `PS_WEBSERVICE_KEY` | The importer's API key, 32 characters A-Z and 0-9. On the cluster the secret `ps_webservice_key`. The shop does not start with the example from `.env.example` |
 | `DB_SERVER`, `DB_NAME`, `DB_USER` | The database. Optional: `DB_PORT` (3306), `DB_PREFIX` (`ps_`) |
 | `DB_PASSWORD` | Its password. On the cluster the secret `db_password` |
 | `SHOP_KEYS` | PrestaShop's encryption keys, the same for every container. On the cluster the secret `shop_keys` |
 | `PS_FOLDER_ADMIN` | Name of the back office folder, not `admin`. Only an environment variable |
 
-On the cluster the secrets have versioned names (ADR 0015), while the container reads exactly `/run/secrets/db_password`
-and `/run/secrets/shop_keys`. So the stack file has to set the name inside the container, for example
-`target: db_password` for the secret `<stack>_db_password_v1`.
+On the cluster the secrets have versioned names (ADR 0015), while the container reads exactly `/run/secrets/db_password`,
+`shop_keys`, `admin_password` and `ps_webservice_key`. So the stack file has to set the name inside the container, for
+example `target: db_password` for the secret `<stack>_db_password_v1`.
 
 It waits up to a minute for the row `CIOCIA_INIT_DONE` in `ps_configuration`, the sign that the data is complete, and
-then stops with an error, so that Swarm starts it again. Make the keys once per cluster, never commit them, and never
-give them to an AI tool:
+then stops with an error, so that Swarm starts it again. Make the encryption keys once per cluster, never commit them,
+and never give them to an AI tool:
 
 ```sh
 docker run --rm <shop image> php /opt/ciocia/scripts/cluster/generate-keys.php | docker secret create <name> -

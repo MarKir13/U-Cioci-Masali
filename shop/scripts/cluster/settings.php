@@ -19,6 +19,17 @@ function setting(string $name, ?string $default = null): string
     return $default;
 }
 
+/** A new connection to the shop's database. Throws a PDOException whose message never contains the password. */
+function database(): PDO
+{
+    $dsn = sprintf('mysql:host=%s;port=%s;dbname=%s', setting('DB_SERVER'), setting('DB_PORT', '3306'), setting('DB_NAME'));
+
+    return new PDO($dsn, setting('DB_USER'), setting('DB_PASSWORD'), [
+        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+        PDO::ATTR_TIMEOUT => 5,
+    ]);
+}
+
 function say(string $message): void
 {
     echo '[entrypoint] ' . $message . PHP_EOL;

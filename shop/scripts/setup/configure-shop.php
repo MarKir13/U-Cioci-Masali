@@ -4,10 +4,10 @@
  * free delivery, e-mail and invoices, the promo code (issue #44) and the Omnibus price module
  * (issue #72). Values come from shop/config/shop-settings.php.
  *
- * Runs once after the automatic install (post-install/30-configure-shop.sh). It is idempotent,
- * so it can also be run again by hand on a running shop:
- *   docker compose -f deploy/compose.yaml exec shop runuser -u www-data -- \
- *       php /opt/ciocia/scripts/setup/configure-shop.php
+ * Locally it runs once after the automatic install (post-install/30-configure-shop.sh), on the cluster at every
+ * start (cluster/apply-settings.php). It is idempotent, so it can also be run again by hand on a running shop:
+ *   docker compose -f deploy/compose.yaml exec shop sh /tmp/post-install-scripts/30-configure-shop.sh
+ * The e-mail templates are made by generate-files.php.
  */
 
 use PrestaShop\PrestaShop\Adapter\SymfonyContainer;
@@ -377,18 +377,6 @@ function configureMail(array $mail)
     Configuration::updateValue('PS_MAIL_PASSWD', '');
     Configuration::updateValue('PS_CUSTOMER_CREATION_EMAIL', 1);
     echo 'E-mail: SMTP to ' . $mail['server'] . ':' . $mail['port'] . ".\n";
-
-    // The installer writes mails/pl before the Polish translations are loaded, so the e-mail body
-    // comes out in English. Generate the templates again from the installed translations.
-    $theme = Configuration::get('PS_MAIL_THEME');
-    $locale = (new Language((int) Configuration::get('PS_LANG_DEFAULT')))->locale;
-    $command = 'php ' . escapeshellarg(_PS_ROOT_DIR_ . '/bin/console') . ' prestashop:mail:generate '
-        . escapeshellarg($theme) . ' ' . escapeshellarg($locale) . ' --overwrite=true --env=prod --no-debug --quiet';
-    exec($command, $output, $exitCode);
-    if ($exitCode !== 0) {
-        throw new RuntimeException("Generating e-mail templates failed: $command");
-    }
-    echo "E-mail templates generated in $locale.\n";
 }
 
 /**

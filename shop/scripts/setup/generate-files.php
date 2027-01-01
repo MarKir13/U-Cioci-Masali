@@ -1,10 +1,11 @@
 <?php
-// Creates the files that depend on the data in the database, which the installer creates in Stage 1. They cannot be in
-// the image, because they contain the shop's address or settings. Run as www-data. Reads the database, changes nothing.
+// Creates the files that depend on the data in the database: .htaccess, robots.txt and the e-mail templates. They contain
+// the shop's address, so they cannot be in the image. Run as www-data. Reads the database, changes nothing.
 //
-// Runs after the shop's domain is known: a step that sets the domain (#129) has to come before it in entrypoint.sh.
+// Has to run after set-domain.php. On the cluster entrypoint.sh runs it at every start. Locally it runs after the
+// install (post-install/30-configure-shop.sh) and at a start with a new address (init/20-set-domain.sh).
 
-require dirname(__DIR__) . '/setup/bootstrap.php';
+require __DIR__ . '/bootstrap.php';
 
 // Friendly addresses, product images and /api/ work only with .htaccess
 if (!Tools::generateHtaccess()) {
@@ -13,9 +14,10 @@ if (!Tools::generateHtaccess()) {
 Tools::generateRobotsFile();
 say('.htaccess and robots.txt written');
 
-// Without these templates PrestaShop sends no e-mails. They hold the shop's address in links to icons.
-// The same as `bin/console prestashop:mail:generate`, which configure-shop.php uses, except for the generator without a
-// logger: with it PrestaShop writes two rows per template to the table ps_log, more than 100 at every start.
+// Without these templates PrestaShop sends no e-mails. They hold the shop's address in links to icons. Locally the
+// installer makes them before the Polish translations are loaded, so their text is English until this runs.
+// The same as `bin/console prestashop:mail:generate`, except for the generator without a logger: with it PrestaShop
+// writes two rows per template to the table ps_log, more than 100 at every start.
 $kernel = new AppKernel('prod', false);
 $kernel->boot();
 $container = $kernel->getContainer();

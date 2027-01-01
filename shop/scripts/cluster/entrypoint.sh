@@ -1,7 +1,7 @@
 #!/bin/sh
 # Start of the shop container on the cluster (target `cluster` of shop/Dockerfile, ADR 0016).
-# Creates the files that the Stage 1 installer used to create, then starts Apache. It never installs PrestaShop and
-# never changes the database: the data comes from the `init` service (ADR 0015).
+# Creates the files that the Stage 1 installer used to create, applies the settings stored in the database, then starts
+# Apache. It never installs PrestaShop and never loads the data, which comes from the `init` service (ADR 0015).
 set -eu
 
 # Any other command (`php -m`, `sh`, generate-keys.php) runs as it is, without waiting for a database
@@ -39,10 +39,13 @@ fi
 # 3. The database is ready and `init` has finished. Otherwise stop: Swarm starts the container again.
 php "$scripts/wait-for-data.php"
 
-# 4. Files made from the data: .htaccess, robots.txt, e-mail templates.
-#    As www-data, or the cache files would belong to root and Apache could not change them.
-runuser -u www-data -- php "$scripts/generate-files.php"
+# 4. Domain, shop-settings.php, API key and admin password, from the variables, the image and the secrets
+php "$scripts/apply-settings.php"
 
-# 5. exec: Apache replaces this script as process 1, so it gets the stop signal from Docker
+# 5. Files that contain the domain: .htaccess, robots.txt, e-mail templates.
+#    As www-data, or the cache files would belong to root and Apache could not change them.
+runuser -u www-data -- php /opt/ciocia/scripts/setup/generate-files.php
+
+# 6. exec: Apache replaces this script as process 1, so it gets the stop signal from Docker
 say "Starting Apache"
 exec "$@"

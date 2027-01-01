@@ -98,7 +98,8 @@ COPY --from=shop-files --chown=www-data:www-data /tmp/data-ps/prestashop/ /var/w
 COPY --chown=www-data:www-data config/shop-settings.php /opt/ciocia/config/shop-settings.php
 COPY --chown=www-data:www-data scripts/setup/ /opt/ciocia/scripts/setup/
 
-# The start of the container: creates parameters.php and the other files the installer makes in `local`
+# The start of the container: creates parameters.php and the other files the installer makes in `local`, and applies the
+# settings stored in the database
 COPY --chmod=755 scripts/cluster/ /opt/ciocia/scripts/cluster/
 
 WORKDIR /var/www/html
@@ -117,6 +118,8 @@ COPY --chown=www-data:www-data themes/ /opt/ciocia/themes/
 COPY --chown=www-data:www-data modules/ /opt/ciocia/modules/
 COPY --chmod=755 scripts/sync-code.sh /tmp/pre-install-scripts/10-sync-code.sh
 COPY --chmod=755 scripts/sync-code.sh /tmp/init-scripts/10-sync-code.sh
+# Also on every start, after it: the shop's address from the variables (scripts/setup/set-domain.php)
+COPY --chmod=755 scripts/init/ /tmp/init-scripts/
 
 # Shop settings (store details, currency, carriers, payments, e-mail) and the PHP scripts applying them
 # (content pages, footer links, configuration). Kept in /opt/ciocia, outside the web root, so the scripts

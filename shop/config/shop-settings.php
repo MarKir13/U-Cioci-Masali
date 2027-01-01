@@ -81,10 +81,11 @@ return [
         'address' => 'ul. Przykładowa 1, 80-000 Gdańsk',
     ],
 
-    // Outgoing e-mail: SMTP to the Mailpit container from deploy/compose.yaml
+    // Outgoing e-mail: SMTP to the Mailpit container from deploy/compose.yaml. On the cluster the server has another
+    // name, which comes from the variables MAIL_SERVER and MAIL_PORT. Without encryption and a password.
     'mail' => [
-        'server' => 'mailpit',
-        'port' => 1025,
+        'server' => getenv('MAIL_SERVER') ?: 'mailpit',
+        'port' => (int) (getenv('MAIL_PORT') ?: 1025),
     ],
 
     // Home page banner (issue #63): image slider on the left, text and two buttons on the right, as on
