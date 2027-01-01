@@ -63,7 +63,7 @@ Proposed: a multi-stage `shop/Dockerfile` with these stages:
 | Stage | Base | Task |
 |---|---|---|
 | `base` | `prestashop/prestashop:8.2.8-8.1-apache` | Our PHP and Apache settings, shared by both targets |
-| `shop-files` | `base` | Removes `install` and the build tools of PHP, puts our theme and modules in place. Never published |
+| `shop-files` | `base` | Removes `install` and the build tools of PHP, adds the Polish translations, our theme and modules. Never published |
 | `cluster` | `debian:bookworm-slim` | Apache and runtime libraries, with PHP and the shop copied from `shop-files` |
 | `local` | `base` | The Stage 1 image with the automatic installer |
 
@@ -74,6 +74,9 @@ tests of our modules out of both.
 
 - A new PrestaShop or PHP version is changed in one place, `base`. If it moves to another Debian release, the base of
   `cluster` and its list of libraries have to follow.
-- The installer also creates files that the cluster image will not get from it: the Polish translations, the e-mail
-  templates in `mails/pl`, `.htaccess` and `parameters.php`. The build or the entrypoint has to provide them.
+- The installer also creates files that the cluster image does not get from it:
+  - The Polish translations are downloaded during the build, from the same address the installer uses. If that server
+    does not answer, the build fails, not the start of the shop.
+  - The e-mail templates in `mails/pl` contain the shop's address (links to icons), so they cannot be in the image. The
+    entrypoint generates them from the translations, together with `.htaccess` and `parameters.php`.
 - `compose.yaml` and `publish.yml` have to name the target they build.

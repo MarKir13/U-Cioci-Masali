@@ -25,6 +25,15 @@ RUN rm -r /tmp/data-ps/prestashop/install \
         /usr/local/bin/phpize /usr/local/bin/php-config /usr/local/bin/phpdbg \
         /usr/local/bin/pear* /usr/local/bin/pecl /usr/local/bin/docker-php-ext-* /usr/local/bin/docker-php-source
 
+# PrestaShop's Polish translations. The release contains only English: in `local` the installer downloads this same
+# file on the first start. Here it happens once, so every container has the same texts and needs no internet.
+# PS_VERSION comes from the official image. The build fails if the file holds no Polish shop texts.
+RUN curl -fsSL --retry 3 -o /tmp/pl-PL.zip \
+        "https://i18n.prestashop-project.org/translations/${PS_VERSION}/pl-PL/pl-PL.zip" \
+    && unzip -q -o /tmp/pl-PL.zip -d /tmp/data-ps/prestashop/translations \
+    && rm /tmp/pl-PL.zip \
+    && test -n "$(find /tmp/data-ps/prestashop/translations -name 'Shop*.pl-PL.xlf')"
+
 # Our theme and modules straight in their place: on the cluster the code is in the image, not in a volume
 COPY --chown=www-data:www-data themes/ /tmp/data-ps/prestashop/themes/
 COPY --chown=www-data:www-data modules/ /tmp/data-ps/prestashop/modules/
