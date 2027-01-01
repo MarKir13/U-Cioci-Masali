@@ -618,6 +618,10 @@ Docker secret with the same name in lowercase, which wins:
 | `SHOP_KEYS` | PrestaShop's encryption keys, the same for every container. On the cluster the secret `shop_keys` |
 | `PS_FOLDER_ADMIN` | Name of the back office folder, not `admin`. Only an environment variable |
 
+On the cluster the secrets have versioned names (ADR 0015), while the container reads exactly `/run/secrets/db_password`
+and `/run/secrets/shop_keys`. So the stack file has to set the name inside the container, for example
+`target: db_password` for the secret `<stack>_db_password_v1`.
+
 It waits up to a minute for the row `CIOCIA_INIT_DONE` in `ps_configuration`, the sign that the data is complete, and
 then stops with an error, so that Swarm starts it again. Make the keys once per cluster, never commit them, and never
 give them to an AI tool:
@@ -665,7 +669,7 @@ same result as CI and never shows your passwords.
 
 Only the version with the tag `etap1` is graded, and it must exist, with its release, at least 48 hours before the
 project meeting. Pushing the tag does the rest: `publish.yml` checks that the tag points to a commit on `main`,
-pushes both images under the tag, runs the smoke test on them and creates the GitHub Release. The release notes
+pushes both images under the tag, tests them (the job `verify`) and creates the GitHub Release. The release notes
 ([`.github/scripts/release-notes.sh`](.github/scripts/release-notes.sh)) show how to start that version, its images
 and the newest `ci.yml`, `e2e.yml` and `acceptance.yml` run of the commit. GitHub adds the source code (zip and
 tar.gz) by itself.

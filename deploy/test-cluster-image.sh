@@ -12,10 +12,20 @@
 # The only thing written to the database is the marker of `init`, removed at the end. About 3 minutes.
 set -eu
 
+# Git Bash on Windows rewrites arguments that look like Unix paths. The paths below are container paths, so switch that
+# off, as in backup.sh.
+export MSYS_NO_PATHCONV=1
+
 image="${1:-ciocia-shop:cluster}"
 container=ciocia-cluster-test
 admin="admin-cluster-test"
 secrets=$(mktemp -d)
+# The same folder for Docker, which on Windows does not know the /tmp of Git Bash. Only for `docker run -v` and
+# `docker cp`: tar would take the C: of a Windows path for the name of another computer.
+docker_secrets=$secrets
+if command -v cygpath > /dev/null; then
+  docker_secrets=$(cygpath -m "$secrets")
+fi
 failed=0
 
 compose() {
@@ -63,7 +73,7 @@ start_container() {
   for dir in img upload download modules/ps_imageslider/images; do
     set -- "$@" --mount "type=volume,target=/var/www/html/$dir,volume-nocopy=true"
   done
-  docker run -d --name "$container" --network "$network" -v "$secrets:/run/secrets:ro" "$@" \
+  docker run -d --name "$container" --network "$network" -v "$docker_secrets:/run/secrets:ro" "$@" \
     -e DB_SERVER=db -e DB_NAME="$db_name" -e DB_USER="$db_user" -e PS_FOLDER_ADMIN="$admin" "$image" > /dev/null
 }
 
@@ -85,11 +95,12 @@ db_user=$(compose exec -T db printenv MARIADB_USER)
 domain=$(sql 'SELECT domain_ssl FROM ps_shop_url WHERE main = 1 LIMIT 1')
 shop=$(compose ps -q shop)
 
-compose exec -T db printenv MARIADB_PASSWORD > "$secrets/db_password"
-docker run --rm "$image" php /opt/ciocia/scripts/cluster/generate-keys.php > "$secrets/shop_keys"
-
+# Before the password is written, so that it is removed even if a command below fails
 trap cleanup EXIT
 trap 'exit 1' INT TERM
+
+compose exec -T db printenv MARIADB_PASSWORD > "$secrets/db_password"
+docker run --rm "$image" php /opt/ciocia/scripts/cluster/generate-keys.php > "$secrets/shop_keys"
 
 echo "0. What is in the image"
 check "Platform" "$(docker image inspect -f '{{.Os}}/{{.Architecture}}' "$image")" linux/amd64
@@ -114,6 +125,9 @@ remove_marker
 start_container
 code=$(docker wait "$container")
 check "Exit code without the marker" "$code" 1
+# The container also ends with 1 when a setting is missing, so check that it was the marker
+check "Reason in the log" \
+  "$(docker logs "$container" 2>&1 | grep -q 'Gave up.*CIOCIA_INIT_DONE' && echo marker || echo other)" marker
 
 echo "2. Start with empty volumes and a filled database"
 sql "INSERT INTO ps_configuration (name, value, date_add, date_upd) VALUES ('CIOCIA_INIT_DONE', '1', NOW(), NOW())"
@@ -161,8 +175,8 @@ check "Language of the home page" "$(docker exec "$container" grep -o -m1 'lang=
 check "API without a key (needs .htaccess)" "$(request /api/)" 401
 check "Back office under its own name" "$(request "/$admin/" | sed 's/^30[12]$/200/')" 200
 # The same domain and translations as in the local shop, so the templates have to be the same too
-docker cp "$shop:/var/www/html/mails/pl/account.html" "$secrets/mail-local.html" > /dev/null
-docker cp "$container:/var/www/html/mails/pl/account.html" "$secrets/mail-cluster.html" > /dev/null
+docker cp "$shop:/var/www/html/mails/pl/account.html" "$docker_secrets/mail-local.html" > /dev/null
+docker cp "$container:/var/www/html/mails/pl/account.html" "$docker_secrets/mail-cluster.html" > /dev/null
 check "Polish e-mail template, compared with the local shop" \
   "$(cmp -s "$secrets/mail-local.html" "$secrets/mail-cluster.html" && echo same || echo different)" same
 
