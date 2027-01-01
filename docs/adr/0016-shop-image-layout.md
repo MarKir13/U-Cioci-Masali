@@ -41,8 +41,8 @@ Measured on 2027-01-01 with `docker history ciocia-shop:local`, on an `arm64` bu
 
 - Pro: no compiler, sources or `-dev` packages in any layer, as S2-W1 asks.
 - Pro: the same compiled PHP as in the local image, so nothing is compiled again and the versions cannot differ.
-- Pro: 726 MB with the containerd store (144 MB of it compressed layers, which is what a node downloads), well below
-  the limit. Measured on `linux/amd64` on 2027-01-01, before the Polish translations were added.
+- Pro: 730 MB with the containerd store (145 MB of it compressed layers, which is what a node downloads), well below
+  the limit. Measured on `linux/amd64` on 2027-01-01.
 - Con: `COPY --from` brings files but not the image's settings, so the Apache variables and `STOPSIGNAL SIGWINCH` have
   to be set again, and the runtime libraries listed by hand. A missing library stops the build (`ldd`).
 
@@ -76,6 +76,19 @@ Only `cluster`, as `ghcr.io/markir13/u-cioci-masali/shop`. S2-W1 allows no insta
 which an image built from `local` would break, and every published image has to pass the vulnerability scan (S2-D2).
 `local` is built where it is needed: by `up -d --build` and by CI. `verify` in `publish.yml` installs a local shop and
 then tests the published cluster image on its database, with `deploy/test-cluster-image.sh`.
+
+### Secrets in the image
+
+`gitleaks dir` (8.30.1, default rules) on `/var/www/html` and `/opt/ciocia` of the image, 2027-01-01: nothing in our
+files, and 10 findings in the files of PrestaShop, all public in its releases and none of them a secret:
+
+| Files | What gitleaks takes for a secret |
+|---|---|
+| `psgdpr`, `ps_themecusto`, `ps_googleanalytics`, `ps_faviconnotificationbo` | `module_key`, the public number of a module in PrestaShop's catalogue |
+| `translations/*/AdminAdvparametersHelp*.xlf` | A help text that says how a private key begins |
+| `redoc.standalone.js`, `MimeTypes.php`, `frequency_lists.json` in `vendor/` | Code and data of libraries |
+
+The CI scan covers the repository, where the threshold of 0 findings holds without exceptions.
 
 ### Start of the cluster container
 
