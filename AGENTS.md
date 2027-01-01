@@ -105,7 +105,7 @@ Run from the repository root unless noted.
 | Print the acceptance table of the checks above (rows kept in `$ACCEPTANCE_RESULTS`, default in `/tmp`) | `sh .github/scripts/acceptance-results.sh report` |
 | Review the open PRs that wait for your review (Claude Code; prints review comments to paste, posts nothing) | `/review-prs`, or `/review-prs 67` for chosen PRs |
 | Build the cluster image | `docker build --platform linux/amd64 --target cluster -t ciocia-shop:cluster shop` |
-| Test the cluster image on the database of the running local shop, which it stops meanwhile (about 3 min) | `sh deploy/test-cluster-image.sh` |
+| Test the cluster image on a copy of the database of the running local shop, which it only reads (about 3 min) | `sh deploy/test-cluster-image.sh` |
 | Back up the running shop into `deploy/backups/` (gitignored, holds customer data) | `sh deploy/backup.sh` |
 | Restore a backup into the running shop: replaces its database and images, asks first (`--yes` skips the question) | `sh deploy/restore.sh deploy/backups/<archive>.tar.gz` |
 | Preview the notes of a stage release (needs `gh` logged in; steps in README, "Handing in a stage") | `TAG=etap1 SHA=$(git rev-parse origin/main) sh .github/scripts/release-notes.sh` |
@@ -168,14 +168,18 @@ Documentation is in English, except `docs/AI_LOG.md`.
 - Shop content and settings live in the database. Set them in `shop/scripts/setup/` (ADR 0005), never only in the
   back office. Scripts in `shop/scripts/post-install/` run once, in name order, right after the automatic install,
   and never on an existing install; the image keeps starting if one fails: look for `[setup] FAILED` in the shop log.
+  Scripts in `shop/scripts/init/` run on every start of the local shop. On the cluster every setup script runs on every
+  start (`shop/scripts/cluster/apply-settings.php`) and a failed one stops the container; add a new one to `STEPS` there.
 - All values (store details, currency, carriers, payments, e-mail) live in `shop/config/shop-settings.php`. Both
   `shop-content.php` (CMS pages, footer links, store details) and `configure-shop.php` read it, so the pages match
-  the checkout. Setup scripts must stay idempotent so they can be re-run by hand, and must not rely on fixed CMS
-  page IDs.
+  the checkout. Setup scripts must stay idempotent, because the cluster runs them on every start, and must not rely on
+  fixed CMS page IDs. `deploy/test-cluster-image.sh` fails if a second run adds or deletes a row in any table.
 - `PS_COUNTRY` must be lowercase (`pl`): the installer loads `localization/<value>.xml`, and with `PL` it silently
   falls back to EUR/USD and no VAT rates.
 - The shop's address is `SHOP_HOST` and `HTTPS_PORT` from `deploy/.env`; `compose.yaml` passes them on as `PS_DOMAIN`
-  (shop) and `SHOP_DOMAIN` (importer). Never write `localhost` into code that runs on the cluster. The proxy makes a new
+  (shop) and `SHOP_DOMAIN` (importer). Never write `localhost` into code that runs on the cluster. Every start writes
+  `PS_DOMAIN` to the database (`set-domain.php`). `.htaccess`, `robots.txt` and the e-mail templates contain it too, so
+  `generate-files.php` has to run after it, and after `configure-shop.php`, which clears the cache. The proxy makes a new
   certificate when `SHOP_HOST` changes, but never touches one from the secrets `tls_cert` and `tls_key`. Its
   `proxy_pass` takes the address from a variable on purpose: with the name written out, nginx would look the shop up
   only once, and a recreated shop would give 502.
@@ -223,8 +227,9 @@ Documentation is in English, except `docs/AI_LOG.md`.
   generated or downloaded at runtime.
 - `shop/Dockerfile` has two targets (ADR 0016): `local` with the installer, for `compose.yaml` and CI, and `cluster`,
   the published `shop` image. Keep `local` the last stage. In `cluster` the code is in the image: no `sync-code.sh`, no
-  post-install scripts, and its start (`shop/scripts/cluster/`) must never change the database. A file that the
-  installer creates in `local` has to be added to `cluster` too, in the Dockerfile or in `generate-files.php`.
+  post-install scripts. Its start (`shop/scripts/cluster/`) changes only settings in the database, never products,
+  customers or orders. A file that the installer creates in `local` has to be added to `cluster` too, in the Dockerfile
+  or in `generate-files.php`.
 - The cluster container starts only when `ps_configuration` has the row `CIOCIA_INIT_DONE`. The `init` service (#130)
   writes it as its very last step, after the data and PrestaShop's default files in the volumes: without the folder
   `img/c/` every page with the menu answers 500.
