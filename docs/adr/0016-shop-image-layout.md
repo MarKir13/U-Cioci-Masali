@@ -1,10 +1,10 @@
 # 0016. Layout of the shop image
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2027-01-01
 - Authors: Jakub Bugnacki
 
-Sizes marked *(estimate)* are replaced with measured ones before this ADR is accepted.
+Sizes marked *(estimate)* were not measured.
 
 ## Context
 
@@ -18,7 +18,7 @@ Measured on 2027-01-01 with `docker history ciocia-shop:local`, on an `arm64` bu
 
 | Layer | Size | Needed on the cluster |
 |---|---|---|
-| PrestaShop unpacked twice: `/tmp/data-ps` and `/var/www/html` | 681 MB | One copy, about 340 MB *(estimate)* |
+| PrestaShop unpacked twice: `/tmp/data-ps` and `/var/www/html` | 681 MB | One copy, 277 MB |
 | `PHPIZE_DEPS` of the official PHP image (`gcc`, `autoconf` and others) | 314 MB | No |
 | Configuring the `gd` extension, most likely the unpacked PHP sources | 209 MB | No |
 | `-dev` libraries, MySQL client, `wget`, `unzip` | 151 MB | Only the runtime libraries |
@@ -37,7 +37,7 @@ Measured on 2027-01-01 with `docker history ciocia-shop:local`, on an `arm64` bu
 
 ### Base of the cluster image
 
-**`debian:bookworm-slim`, with PHP copied from the official PrestaShop image (proposed)**
+**`debian:bookworm-slim`, with PHP copied from the official PrestaShop image (chosen)**
 
 - Pro: no compiler, sources or `-dev` packages in any layer, as S2-W1 asks.
 - Pro: the same compiled PHP as in the local image, so nothing is compiled again and the versions cannot differ.
@@ -58,7 +58,7 @@ Measured on 2027-01-01 with `docker history ciocia-shop:local`, on an `arm64` bu
 
 ## Decision
 
-Proposed: a multi-stage `shop/Dockerfile` with these stages:
+A multi-stage `shop/Dockerfile` with these stages:
 
 | Stage | Base | Task |
 |---|---|---|
@@ -105,6 +105,8 @@ The CI scan covers the repository, where the threshold of 0 findings holds witho
 - **Keys:** one secret, `shop_keys`, holds all of PrestaShop's keys as JSON, made once by `generate-keys.php`. One
   secret is easier to create and replace than six, and the keys are only ever changed together. All containers share
   them, so customers stay logged in after an update.
+- **Apache workers:** at most 20 (`shop/config/apache-workers.conf`), only in the cluster image. Apache's default of 150
+  could take all 151 connections of the shared database server. Above the limit, requests wait.
 
 ## Consequences
 

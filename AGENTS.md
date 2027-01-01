@@ -48,7 +48,7 @@ Full findings: `docs/scraper-recon.md` (on PR #4 until it merges). The essential
 | E2E tests | Playwright 1.64.1, headless Chromium, pinned in `tests/package.json` (Selenium is not allowed) |
 | Test mail | Mailpit or MailHog in a container |
 | Linters | hadolint 2.15.1, shellcheck 0.11.0, `php -l` (`php:8.1.34-cli`), all as Docker images; ESLint 10.13.0 on Node 24, pinned in the root `package.json` (development tools only) |
-| Published images | `ghcr.io/markir13/u-cioci-masali/shop` and `.../proxy`, `linux/amd64`, built by `publish.yml`; tags `sha-<7 characters>`, `main`, `etap*` |
+| Published images | `ghcr.io/markir13/u-cioci-masali/shop` (target `cluster`, without the installer) and `.../proxy`, `linux/amd64`, built by `publish.yml`; tags `sha-<7 characters>`, `main`, `etap*` |
 
 | Path | Contents |
 |---|---|
@@ -104,7 +104,8 @@ Run from the repository root unless noted.
 | Lighthouse on desktop, reports in `tests/acceptance-report/lighthouse/` (after the E2E setup: uses its Chromium) | `sh .github/scripts/lighthouse.sh` |
 | Print the acceptance table of the checks above (rows kept in `$ACCEPTANCE_RESULTS`, default in `/tmp`) | `sh .github/scripts/acceptance-results.sh report` |
 | Review the open PRs that wait for your review (Claude Code; prints review comments to paste, posts nothing) | `/review-prs`, or `/review-prs 67` for chosen PRs |
-| Run the published images instead of building (tags in README) | `SHOP_IMAGE=ghcr.io/markir13/u-cioci-masali/shop:main PROXY_IMAGE=ghcr.io/markir13/u-cioci-masali/proxy:main docker compose -f deploy/compose.yaml up -d --no-build` |
+| Build the cluster image | `docker build --platform linux/amd64 --target cluster -t ciocia-shop:cluster shop` |
+| Test the cluster image on the database of the running local shop, which it stops meanwhile (about 3 min) | `sh deploy/test-cluster-image.sh` |
 | Back up the running shop into `deploy/backups/` (gitignored, holds customer data) | `sh deploy/backup.sh` |
 | Restore a backup into the running shop: replaces its database and images, asks first (`--yes` skips the question) | `sh deploy/restore.sh deploy/backups/<archive>.tar.gz` |
 | Preview the notes of a stage release (needs `gh` logged in; steps in README, "Handing in a stage") | `TAG=etap1 SHA=$(git rev-parse origin/main) sh .github/scripts/release-notes.sh` |
@@ -215,6 +216,15 @@ Documentation is in English, except `docs/AI_LOG.md`.
   and YAML; keep new script types covered.
 - `.gitignore` excludes `*.crt`, `*.key`, `*.pem`, `*.zip` and `*.tar.gz`, so certificates and archives must be
   generated or downloaded at runtime.
+- `shop/Dockerfile` has two targets (ADR 0016): `local` with the installer, for `compose.yaml` and CI, and `cluster`,
+  the published `shop` image. Keep `local` the last stage. In `cluster` the code is in the image: no `sync-code.sh`, no
+  post-install scripts, and its start (`shop/scripts/cluster/`) must never change the database. A file that the
+  installer creates in `local` has to be added to `cluster` too, in the Dockerfile or in `generate-files.php`.
+- The cluster container starts only when `ps_configuration` has the row `CIOCIA_INIT_DONE`. The `init` service (#130)
+  writes it as its very last step, after the data and PrestaShop's default files in the volumes: without the folder
+  `img/c/` every page with the menu answers 500.
+- The cluster image allows 20 Apache workers (`shop/config/apache-workers.conf`), because the shared database server has
+  151 connections for all teams. Do not raise it without measuring.
 - Images for the Stage 2 cluster come only from `publish.yml`, built on `amd64` runners. A local build on Apple Silicon
   is `arm64`, which will not run there, so never push a locally built image. `compose.yaml` sets no `platform:`, so
   local builds stay native and fast.

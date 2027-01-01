@@ -82,6 +82,8 @@ RUN apt-get update \
 COPY --from=shop-files /usr/local/ /usr/local/
 COPY --from=shop-files /usr/lib/apache2/modules/libphp.so /usr/lib/apache2/modules/libphp.so
 COPY --from=shop-files /etc/apache2/ /etc/apache2/
+# At most 20 workers, to leave connections of the shared database server to the other teams
+COPY config/apache-workers.conf /etc/apache2/conf-enabled/apache-workers.conf
 
 # Stop the build, not the cluster, if PHP misses a library or Apache does not accept its configuration
 RUN ldd /usr/local/bin/php /usr/lib/apache2/modules/libphp.so /usr/local/lib/php/extensions/*/*.so > /tmp/ldd.txt \

@@ -166,6 +166,17 @@ docker cp "$container:/var/www/html/mails/pl/account.html" "$secrets/mail-cluste
 check "Polish e-mail template, compared with the local shop" \
   "$(cmp -s "$secrets/mail-local.html" "$secrets/mail-cluster.html" && echo same || echo different)" same
 
+# 40 connections that start a request and never finish it keep 40 workers busy, if there are that many. Apache adds
+# workers gradually, so wait a little. The workers are the children of process 1.
+# shellcheck disable=SC2016 # the variables are expanded in the container
+workers=$(docker exec "$container" bash -c '
+  for _ in $(seq 40); do
+    exec {connection}<> /dev/tcp/127.0.0.1/80 && printf "GET / HTTP/1.1\r\n" >&"$connection"
+  done
+  sleep 10
+  grep -lE "^PPid:[[:space:]]+1$" /proc/[0-9]*/status | wc -l')
+check "Apache workers under 40 connections (limit 20)" "$workers" 20
+
 echo "4. Stop: Apache gets the signal and ends by itself (137 means it was killed)"
 docker stop -t 30 "$container" > /dev/null
 check "Exit code after docker stop" "$(docker inspect -f '{{.State.ExitCode}}' "$container")" 0
