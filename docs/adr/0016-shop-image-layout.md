@@ -37,12 +37,14 @@ Measured on 2027-01-01 with `docker history ciocia-shop:local`, on an `arm64` bu
 
 ### Base of the cluster image
 
-**`debian:bookworm-slim`, with PHP copied from a build stage (proposed)**
+**`debian:bookworm-slim`, with PHP copied from the official PrestaShop image (proposed)**
 
 - Pro: no compiler, sources or `-dev` packages in any layer, as S2-W1 asks.
-- Pro: about 0.8 GB with the containerd store *(estimate)*, well below the limit.
+- Pro: the same compiled PHP as in the local image, so nothing is compiled again and the versions cannot differ.
+- Pro: 726 MB with the containerd store (144 MB of it compressed layers, which is what a node downloads), well below
+  the limit. Measured on `linux/amd64` on 2027-01-01, before the Polish translations were added.
 - Con: `COPY --from` brings files but not the image's settings, so the Apache variables and `STOPSIGNAL SIGWINCH` have
-  to be set again, and the runtime libraries listed by hand.
+  to be set again, and the runtime libraries listed by hand. A missing library stops the build (`ldd`).
 
 **`php:8.1-apache-bookworm`**
 
@@ -60,14 +62,18 @@ Proposed: a multi-stage `shop/Dockerfile` with these stages:
 
 | Stage | Base | Task |
 |---|---|---|
-| `php-build` | `php:8.1-apache-bookworm` | Compiles the PHP extensions |
-| `shop-files` | `prestashop/prestashop:8.2.8-8.1-apache` | One copy of the shop without `install`, with our theme and modules in place |
-| `cluster` | `debian:bookworm-slim` | Apache, runtime libraries, and the files of the two stages above |
-| `local` | `prestashop/prestashop:8.2.8-8.1-apache` | The Stage 1 image with the automatic installer, unchanged |
+| `base` | `prestashop/prestashop:8.2.8-8.1-apache` | Our PHP and Apache settings, shared by both targets |
+| `shop-files` | `base` | Removes `install` and the build tools of PHP, puts our theme and modules in place. Never published |
+| `cluster` | `debian:bookworm-slim` | Apache and runtime libraries, with PHP and the shop copied from `shop-files` |
+| `local` | `base` | The Stage 1 image with the automatic installer |
+
+`local` is the last stage, so a build without `--target` still gives the Stage 1 image. `shop/.dockerignore` keeps the
+tests of our modules out of both.
 
 ## Consequences
 
-- The two targets do not share a base, so a change of the PHP version or an extension has to be made in both.
+- A new PrestaShop or PHP version is changed in one place, `base`. If it moves to another Debian release, the base of
+  `cluster` and its list of libraries have to follow.
 - The installer also creates files that the cluster image will not get from it: the Polish translations, the e-mail
   templates in `mails/pl`, `.htaccess` and `parameters.php`. The build or the entrypoint has to provide them.
 - `compose.yaml` and `publish.yml` have to name the target they build.

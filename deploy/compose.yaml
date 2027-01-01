@@ -21,7 +21,10 @@ services:
       retries: 20
 
   shop:
-    build: ../shop
+    build:
+      context: ../shop
+      # The image with the automatic installer. The other target, `cluster`, is for Docker Swarm (ADR 0016)
+      target: local
     # Without SHOP_IMAGE: built locally (--build) and tagged ciocia-shop:local. With it, for
     # example the image CI published to GHCR, run with --no-build to use that image instead.
     image: ${SHOP_IMAGE:-ciocia-shop:local}
