@@ -241,8 +241,10 @@ Documentation is in English, except `docs/AI_LOG.md`.
   `img/c/` every page with the menu answers 500.
 - The data of the cluster is a snapshot built by `deploy/snapshot/build.sh` (ADR 0017) and published in a public Release, so
   nothing private may get into it. A new module that stores customers, orders or keys in its own columns needs them
-  added to the check in `build.sh`. A change of products, of the importer or of a module's tables reaches the cluster
-  only with a new snapshot and an empty database; settings from `shop-settings.php` do not need one.
+  added to the check in `build.sh`. One that keeps secrets or IDs of customers as settings in `ps_configuration` needs
+  them in `clean.sql`: the check finds only values that look random. A change of products, of the importer or of a
+  module's tables reaches the cluster only with a new snapshot and an empty database; settings from `shop-settings.php`
+  do not need one.
 - The cluster image allows 20 Apache workers (`shop/config/apache-workers.conf`), because the shared database server has
   151 connections for all teams. Do not raise it without measuring.
 - Images for the Stage 2 cluster come only from `publish.yml`, built on `amd64` runners. A local build on Apple Silicon
