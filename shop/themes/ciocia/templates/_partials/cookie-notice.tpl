@@ -2,8 +2,8 @@
  * Cookie notice, laid out as on the source shop: a panel at the bottom of the window on the first
  * visit and a small "Cookies" tab in the bottom left corner after a choice, which opens it again.
  * Both start hidden; custom.js shows the right one from the choice saved in the browser.
- * The shop sets only the cookies it needs to work. The analytics and advertising options are kept
- * from the source, so the saved choice is ready if such scripts are ever added.
+ * The choice controls Google Consent Mode (consent-mode.tpl): analytics cookies for GA4, and the advertising
+ * consent, which is passed on although the shop has no advertising tags.
  *}
 {assign var='ciocia_privacy_page' value=Configuration::get('CIOCIA_PRIVACY_CMS_ID')|intval}
 <div id="ciocia-cookie-notice" class="ciocia-cookie" role="dialog" aria-modal="false"

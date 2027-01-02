@@ -2135,6 +2135,7 @@ body#checkout #footer:has(> .ciocia-trust) {
 }
 
 .ciocia-cookie__opt {
+  text-align: left; /* Classic aligns labels to the right */
   display: flex;
   align-items: flex-start;
   gap: 0.55rem;
