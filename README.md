@@ -519,7 +519,7 @@ GitHub Actions runs six workflows:
 | [`ci.yml`](.github/workflows/ci.yml) | Every pull request and every push to `main` | `scraper`: ruff and the scraper unit tests. `repo-hygiene`: secrets (gitleaks) and repository limits over the history of `main` plus the PR. `infra-lint`: Dockerfiles, shell scripts, the compose file, PHP syntax and JavaScript (theme and E2E tests). `smoke`: a clean install of the shop, then `init --subset` twice (the second run must download nothing and create or delete nothing) and the smoke test again, then one run of the E2E suite on that data (report as the `e2e-reports` artifact), only when `changes` finds a change in `shop/`, `deploy/`, `scraper-results/`, `tests/` or the smoke and E2E scripts. So a PR that breaks the purchase scenario fails `ci-gate`. `ci-gate`: passes only if all jobs passed or were skipped |
 | [`pr-policy.yml`](.github/workflows/pr-policy.yml) | A pull request is opened, updated or relabelled | `ai-log`: a PR labelled `ai-assisted` must add or update a row in `docs/AI_LOG.md` |
 | [`secret-scan.yml`](.github/workflows/secret-scan.yml) | Nightly, or by hand from the Actions tab | Secrets and repository limits over every branch, the way the lecturer measures it |
-| [`publish.yml`](.github/workflows/publish.yml) | Every push to `main`, tags `etap*`, by hand; pull requests that change `shop/` or `deploy/proxy/` | `build`: the shop and proxy images for `linux/amd64`, pushed to GHCR only from `main` or an `etap*` tag; pull requests and manual runs on other branches only build; an `etap*` tag on a commit that is not on `main` fails before anything is pushed. `verify` (on `main` and `etap*` tags): pulls them without logging in, checks they are `amd64`, installs a local shop behind the published proxy (smoke test), then tests the published shop image on a copy of that shop's database with [`test-cluster-image.sh`](deploy/test-cluster-image.sh). `release` (on `etap*` tags): the GitHub Release, see [Handing in a stage](#handing-in-a-stage). Not a required check |
+| [`publish.yml`](.github/workflows/publish.yml) | Every push to `main`, tags `etap*`, by hand; pull requests that change `shop/` or `deploy/proxy/` | `build`: the shop and proxy images for `linux/amd64`, pushed to GHCR only from `main` or an `etap*` tag; pull requests and manual runs on other branches only build; an `etap*` tag on a commit that is not on `main` fails before anything is pushed. `verify` (on `main` and `etap*` tags): pulls them without logging in, checks they are `amd64`, installs a local shop behind the published proxy (smoke test), then tests the published shop image on a copy of that shop's database with [`test-cluster-image.sh`](deploy/test-cluster-image.sh), and its first start from the published snapshot with [`test-init.sh`](deploy/test-init.sh). `release` (on `etap*` tags): the GitHub Release, see [Handing in a stage](#handing-in-a-stage). Not a required check |
 | [`e2e.yml`](.github/workflows/e2e.yml) | Every push to `main`, nightly, by hand (with a number of runs, default 3) | W4 stability: starts the shop as in the README, runs `init --subset`, then the E2E suite 3 times in a row with [`e2e-runs.sh`](.github/scripts/e2e-runs.sh), each run with its own seed. Pull requests get one run in `smoke` instead. The run's summary page shows each run's seed, result and time. Not a required check |
 | [`acceptance.yml`](.github/workflows/acceptance.yml) | Only by hand from the Actions tab (with a "subset" checkbox for a quick try), before tagging a stage | The lecturer's metrics on a clean start with all products, about an hour: the time from a clean clone to a shop with data, a second init that changes nothing, the catalogue numbers, 250 crawled pages without 4xx/5xx, 10 products against the source data, console errors, Lighthouse, a backup restored onto a clean environment, and 3 E2E runs on the restored shop. The run's summary page has a table with every check's value, limit and result, and the run fails if any check failed. See [Acceptance checks](#acceptance-checks). Not a required check |
 
@@ -691,6 +691,45 @@ gh release create shop-data-v1 deploy/snapshot/shop-data.tar.gz --latest=false \
   --title "Data of the cluster shop, v1" --notes "Built by deploy/snapshot/build.sh (ADR 0017)"
 ```
 
+After publishing, add the Release and the sha256 that `build.sh` printed as a new last line of `SNAPSHOTS` in
+[`init-data.php`](shop/scripts/cluster/init-data.php). Keep the older lines and Releases: a shop filled from an older
+snapshot needs the same one if it loses a volume.
+
+### The first start
+
+On every deployment the service `init` checks whether the shop has its data, and loads the snapshot if not
+([ADR 0018](docs/adr/0018-init-service-from-the-shop-image.md)). It is the shop image with another command:
+
+```sh
+php /opt/ciocia/scripts/cluster/init-data.php
+```
+
+| Database | Volumes | What `init` does |
+|---|---|---|
+| Empty | Any | Downloads the snapshot, fills the volumes, loads the database, writes the marker last |
+| With the marker | All filled | Nothing |
+| With the marker | One or more not filled | Fills only those, and does not change the database |
+| Tables, no marker | Any | Stops with an error and deletes nothing |
+
+The marker in the database is the row `CIOCIA_INIT_DONE` in `ps_configuration`, with the name of the snapshot. A filled
+volume has the file `.initialised`. A lock in the database lets only one `init` work at a time.
+
+In the stack file `init` needs the same four volumes as `shop`, the database network, access to the internet, the
+variables `DB_SERVER`, `DB_NAME`, `DB_USER` and the secret `db_password`. It runs as root. `SNAPSHOT_URL` is optional:
+another address of the archive, with the same sha256. Create the database with `CHARACTER SET utf8mb4`.
+
+**If init stops with "tables but no CIOCIA_INIT_DONE"**, an earlier run was interrupted while it loaded the database. If
+the shop has never worked on this database, there are no orders in it: delete the database, create it again empty and
+deploy once more. If the shop has worked before, do not delete anything. Look for the reason first, and if needed restore
+a backup. An interrupted download or unpacking needs nothing: the next run starts again.
+
+Test it on an empty MySQL 5.7. The second argument is only for an archive that is not published yet:
+
+```sh
+docker build --platform linux/amd64 --target cluster -t ciocia-shop:cluster shop
+sh deploy/test-init.sh ciocia-shop:cluster deploy/snapshot/shop-data.tar.gz
+```
+
 ### Proxy image on the cluster
 
 The proxy takes the same variables as in `compose.yaml`: `SHOP_HOST` and `HTTPS_PORT`, the address in the browser. On the
@@ -742,6 +781,7 @@ npm ci
 | Family tiles test | `docker run --rm -v "$PWD:/repo:ro" -w /repo php:8.1.34-cli php shop/modules/ciociafamily/tests/FamilyTilesTest.php` |
 | JavaScript | `npx eslint` |
 | Smoke test of the running shop (address from `SHOP_HOST`, `HTTP_PORT` and `HTTPS_PORT`, default `localhost`, 8080 and 8443) | `sh .github/scripts/smoke-test.sh` |
+| Test of the first start of the cluster shop ([The first start](#the-first-start)) | `sh deploy/test-init.sh` |
 | Test of the cluster image, built before ([Cluster image of the shop](#cluster-image-of-the-shop)) | `sh deploy/test-cluster-image.sh` |
 
 In Git Bash on Windows, put `MSYS_NO_PATHCONV=1` in front of `docker run`, or in front of `xargs` where the command
