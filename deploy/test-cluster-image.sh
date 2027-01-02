@@ -4,7 +4,8 @@
 # shop: does it apply them, without adding or losing data?
 # CI runs it on the published image (job `verify` in publish.yml).
 #
-# With --content-only it checks only the content (section 0). That needs no running shop and starts no container.
+# With --content-only it checks only the content (section 0). That needs no running shop and starts no container. CI
+# runs it so on pull requests, before anything is published (job `build`).
 #
 # Usage, from the repo root, with the local shop running:
 #   docker build --platform linux/amd64 --target cluster -t ciocia-shop:cluster shop
