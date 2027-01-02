@@ -187,7 +187,8 @@ file="img/p/$(echo "$id_image" | sed 's/./&\//g')$id_image"
 check "Sizes of a product image" "$(in_volumes "ls $file.jpg $file-*.jpg | wc -l")" 6
 check "A file in /upload/" "$(request /upload/index.php)" 403
 check "A file in /download/" "$(request /download/index.php)" 403
-check "Newsletter secret of this shop" "$(query "SELECT LENGTH(value) FROM ps_configuration WHERE name = 'NW_SALT';")" 16
+check "Lengths of the newsletter secrets of this shop" "$(query "SELECT GROUP_CONCAT(LENGTH(value) ORDER BY name)
+  FROM ps_configuration WHERE name IN ('NW_SALT', 'PS_NEWSLETTER_RAND');")" 16,32
 docker stop "$test-shop" > /dev/null
 
 echo "3. Another deployment, after an order and an uploaded file"

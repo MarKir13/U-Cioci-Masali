@@ -14,7 +14,7 @@ require __DIR__ . '/settings.php';
 // Never remove the older ones: the files of products are named after IDs in the database, so a shop filled from an older
 // snapshot has to get a lost volume back from the same one.
 const SNAPSHOTS = [
-    'shop-data-v1' => '400d5152422e837623f54ef69e868626abe7faf04529f49911d2cd4a384da4b9',
+    'shop-data-v1' => '20aede78faafbf9e468a2d3bd148594692b29d13e8bfd2c93f14d1415639a6da',
 ];
 const RELEASES = 'https://github.com/MarKir13/U-Cioci-Masali/releases/download';
 
@@ -149,11 +149,12 @@ function loadDatabase(PDO $database, string $snapshot): void
             $statement = '';
         }
     }
-    // The newsletter module signs links in e-mails with NW_SALT. The snapshot is public, so every shop gets its own.
-    // One INSERT: the marker appears only together with it, when everything else is in the database.
+    // Two secrets of the newsletter module: NW_SALT signs links in its e-mails, PS_NEWSLETTER_RAND is a part of the address
+    // of an exported list of subscribers. The snapshot is public and has neither, so every shop gets its own.
+    // One INSERT: the marker appears only together with them, when everything else is in the database.
     $database->prepare('INSERT INTO ps_configuration (name, value, date_add, date_upd)'
-        . " VALUES ('NW_SALT', ?, NOW(), NOW()), (?, ?, NOW(), NOW())")
-        ->execute([bin2hex(random_bytes(8)), MARKER, $snapshot]);
+        . " VALUES ('NW_SALT', ?, NOW(), NOW()), ('PS_NEWSLETTER_RAND', ?, NOW(), NOW()), (?, ?, NOW(), NOW())")
+        ->execute([bin2hex(random_bytes(8)), bin2hex(random_bytes(16)), MARKER, $snapshot]);
     say('Database loaded');
 }
 
