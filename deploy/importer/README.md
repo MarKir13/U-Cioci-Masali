@@ -32,6 +32,7 @@ healthy, builds the image the first time, runs one import and removes the contai
 |---|---|
 | `--limit N` | only the first N products of `products.jsonl` (all categories are still imported) |
 | `--categories 8,193` | only products in these source categories or their subcategories |
+| `--products FILE` | the shop gets exactly the products listed in this file, such as `cluster-products.json` ([The products of the cluster](#the-products-of-the-cluster)) |
 | `--dry-run` | read the data and the shop and count what would change, write nothing |
 | `--variants FILE` | another definitions file instead of `variants.json` (in the image: `/app/variants.json`) |
 | `--workers N` | products handled at the same time (default 8; fewer on a slow machine) |
@@ -39,7 +40,8 @@ healthy, builds the image the first time, runs one import and removes the contai
 
 Options go after `importer`, for example `... run --rm importer --limit 20`. Only a full run (no `--limit` and no
 `--categories`) deletes products, categories and manufacturers that are not in the data, such as the installer's
-demo catalogue; a subset run never deletes anything. A rejected record still counts as in the data: its copy from
+demo catalogue; a subset run never deletes anything. With `--products` the data is only the products of that file,
+so a run without `--limit` and `--categories` deletes the others and their brands. A rejected record still counts as in the data: its copy from
 an earlier run stays in the shop, and if a category or manufacturer was rejected, no category or manufacturer is
 deleted in that run. If a line of `products.jsonl` cannot be read, no product is deleted either, since that line's
 product is unknown. Specific prices made by a catalogue price rule are never touched.
@@ -206,6 +208,8 @@ The source products listed here are not imported on their own: a full run delete
    `--build` puts the edited file into the image. The summary shows `combinations created 1`, and
    `product_option_values created 1` if the value is new in its group. The product page shows the new button.
    The other variants' stock may go down, if the sum would otherwise be above 10.
+4. Write the list of the cluster's products again, so that it has the new variant too: `python -m
+   importer.choose_products` from `deploy/importer/` ([The products of the cluster](#the-products-of-the-cluster)).
 
 Replacing a variant's `source_id` with another source product that has the same number of images does not refresh
 the images: the importer only compares how many images a product has, so the product keeps the old images and the
@@ -222,6 +226,35 @@ The key needs the API resources `combinations`, `product_options` and `product_o
 issue #73 gets them with
 `docker compose -f deploy/compose.yaml exec shop sh /tmp/post-install-scripts/40-webservice.sh` (Git Bash: prefix
 `MSYS_NO_PATHCONV=1`); without them the import stops before writing anything, with HTTP 401 and this hint in the log.
+
+## The products of the cluster
+
+The cluster gives us 500 MB for all files, and the images of the whole catalogue do not fit (ADR 0015). So the shop
+there gets a fixed part of it: the 1058 source products listed in [`cluster-products.json`](cluster-products.json),
+which make 1050 products in the shop after the variants are joined. To import exactly these into a running shop:
+
+```sh
+docker compose -f deploy/compose.yaml --profile init run --rm --build init --products cluster-products.json
+```
+
+Run on a shop that already has the full catalogue, this deletes its other products.
+
+[`importer/choose_products.py`](importer/choose_products.py) wrote the list, in three steps:
+
+1. Every source product of `variants.json`, and every product of categories 85 and 99, which the E2E tests use in CI.
+2. At least 6 products for each of the 160 categories, or all of them where the source has fewer.
+3. Other products, up to 1050 in the shop.
+
+Steps 2 and 3 take the products with the fewest images first. Each product keeps all its images, so it still matches
+the source (the acceptance crawl compares the number of images). `tests/test_product_set.py` checks the list against
+the numbers the lecturer checks: products, categories, promotions, variants, stock and products with two images.
+
+After a change in `products.jsonl` or `variants.json`, write the list again and commit it. The tests fail until then.
+From `deploy/importer/`:
+
+```sh
+python -m importer.choose_products
+```
 
 ## Data init
 
@@ -266,6 +299,7 @@ archive with the same IDs as `SUBSET.categories`.
 | `importer/data.py` | reads the scraped files and validates them against the schema |
 | `importer/report.py` | the counts and the `REJECTED` log lines, and the time spent per step and per kind of request |
 | `importer/config.py` | settings from the environment |
+| `importer/choose_products.py` | chooses the products of the cluster and writes `cluster-products.json`; run by hand |
 | `importer/init.py` | the data init: images from the Release, waiting for the shop, then `run()` |
 
 ## Tests

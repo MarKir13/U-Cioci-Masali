@@ -77,6 +77,8 @@ Run from the repository root unless noted.
 | Stop, keeping data | `docker compose -f deploy/compose.yaml down` |
 | Data init, right after `up -d`: downloads the images if missing, waits for the shop, imports (`--subset`: 54 products, as in CI) | `docker compose -f deploy/compose.yaml --profile init run --rm --build init` |
 | Only the import, with the images already in `scraper-results/images/` (`--limit N` for a quick run) | `docker compose -f deploy/compose.yaml --profile init run --rm --build importer` |
+| Data init with the products of the cluster (1050); deletes the shop's other products | `docker compose -f deploy/compose.yaml --profile init run --rm --build init --products cluster-products.json` |
+| Write `deploy/importer/cluster-products.json` again, after a change in `products.jsonl` or `variants.json` (from `deploy/importer/`) | `python -m importer.choose_products` |
 | Download the images from the source shop (init's fallback; only when a person asks, rule 7) | `docker compose -f deploy/compose.yaml --profile init run --rm --build scraper images` |
 | Set only the category order in the saved results from the source shop's parent pages, without the sitemap or products (only when a person asks, rule 7; from `scraper/`) | `python -m scraper positions` |
 | Scraper unit tests (from `scraper/`) | `python -m pytest` |
@@ -106,6 +108,7 @@ Run from the repository root unless noted.
 | Review the open PRs that wait for your review (Claude Code; prints review comments to paste, posts nothing) | `/review-prs`, or `/review-prs 67` for chosen PRs |
 | Build the cluster image | `docker build --platform linux/amd64 --target cluster -t ciocia-shop:cluster shop` |
 | Test the cluster image on a copy of the database of the running local shop, which it only reads (about 3 min) | `sh deploy/test-cluster-image.sh` |
+| Build the data of the cluster, `deploy/snapshot/shop-data.tar.gz` (gitignored), in a temporary shop of its own (about 8 min). Only a person publishes it (README, "The data of the cluster") | `sh deploy/snapshot/build.sh` |
 | Back up the running shop into `deploy/backups/` (gitignored, holds customer data) | `sh deploy/backup.sh` |
 | Restore a backup into the running shop: replaces its database and images, asks first (`--yes` skips the question) | `sh deploy/restore.sh deploy/backups/<archive>.tar.gz` |
 | Preview the notes of a stage release (needs `gh` logged in; steps in README, "Handing in a stage") | `TAG=etap1 SHA=$(git rev-parse origin/main) sh .github/scripts/release-notes.sh` |
@@ -210,6 +213,9 @@ Documentation is in English, except `docs/AI_LOG.md`.
   category page from 576 px: the menus and the phone views use fixed lists of names in `ps_mainmenu.tpl` and
   `custom.js` (`ciociaPhoneOrder`), as the source re-sorts its menus in the browser. Check an order change on screen,
   not in the HTML (table in README, "Loading the data into the shop").
+- The cluster gets only the products in `deploy/importer/cluster-products.json`, because its storage limit is 500 MB. The
+  file is written by `importer/choose_products.py`; do not edit it by hand. Its products keep all their images, since
+  the acceptance crawl compares the number of images with the source.
 - Brand texts (manufacturer description, short description, meta tags and FAQ) come from
   `scraper-results/brands.json`, not from the back office (ADR 0014): the importer overwrites them. The manufacturer's
   meta title holds the source page's H1, because the theme prints it as the heading. `brands.json` must not contain
@@ -233,6 +239,12 @@ Documentation is in English, except `docs/AI_LOG.md`.
 - The cluster container starts only when `ps_configuration` has the row `CIOCIA_INIT_DONE`. The `init` service (#130)
   writes it as its very last step, after the data and PrestaShop's default files in the volumes: without the folder
   `img/c/` every page with the menu answers 500.
+- The data of the cluster is a snapshot built by `deploy/snapshot/build.sh` (ADR 0017) and published in a public Release, so
+  nothing private may get into it. A new module that stores customers, orders or keys in its own columns needs them
+  added to the check in `build.sh`. One that keeps secrets or IDs of customers as settings in `ps_configuration` needs
+  them in `clean.sql`: the check finds only values that look random. A change of products, of the importer or of a
+  module's tables reaches the cluster only with a new snapshot and an empty database; settings from `shop-settings.php`
+  do not need one.
 - The cluster image allows 20 Apache workers (`shop/config/apache-workers.conf`), because the shared database server has
   151 connections for all teams. Do not raise it without measuring.
 - Images for the Stage 2 cluster come only from `publish.yml`, built on `amd64` runners. A local build on Apple Silicon

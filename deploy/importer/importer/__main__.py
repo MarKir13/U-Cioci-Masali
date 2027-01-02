@@ -4,7 +4,7 @@
 
 Options are listed by --help. Exit code: 0 when everything was saved, 1 when anything was rejected (the
 reasons are in the log), 2 when the import could not start (no key, shop not reachable, the key cannot read a
-resource, variants.json not valid JSON).
+resource, variants.json or the --products file cannot be used).
 """
 
 import argparse
@@ -29,6 +29,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--log-file", type=Path, default=Path("/logs/importer.log"))
     parser.add_argument(
         "--variants", type=Path, default=variants.DEFAULT_PATH, help="products with variants (variants.json)"
+    )
+    parser.add_argument(
+        "--products",
+        type=Path,
+        help="the shop gets only the products of this file, such as cluster-products.json; all others are deleted",
     )
     parser.add_argument("--limit", type=int, help="import only the first N products (for development)")
     parser.add_argument(
@@ -77,6 +82,19 @@ def run(api: ShopApi, args: argparse.Namespace) -> int:
     for source_id, reason in rejected:
         report.reject("categories", source_id, reason)
     products, rejected, unreadable = data.load_products(args.data_dir, schema)
+    if args.products:
+        # From here on the other products do not exist: a full run deletes their copies and their brands
+        try:
+            wanted = data.load_product_set(args.products)
+        except (OSError, ValueError) as error:
+            log.error("cannot read %s: %s", args.products, error)
+            return 2
+        unknown = wanted - {p["id"] for p in products} - {source_id for source_id, _ in rejected}
+        if unknown and not unreadable:
+            log.error("%s: not in products.jsonl: %s", args.products, ", ".join(map(str, sorted(unknown))))
+            return 2
+        products = [p for p in products if p["id"] in wanted]
+        rejected = [(source_id, reason) for source_id, reason in rejected if source_id in wanted]
     for source_id, reason in rejected:
         report.reject("products", source_id, reason)
     for line_number, reason in unreadable:

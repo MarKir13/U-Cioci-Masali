@@ -1,0 +1,20 @@
+# Changes to deploy/compose.yaml for building the snapshot (deploy/snapshot/build.sh): the database of the cluster
+# instead of MariaDB. Used together with it, never alone.
+services:
+  db:
+    # The version of the shared server on the cluster (ADR 0015). Exists only for amd64; Docker emulates it on Apple
+    # Silicon.
+    image: mysql:5.7.41
+    platform: linux/amd64
+    environment:
+      MYSQL_DATABASE: ${DB_NAME}
+      MYSQL_USER: ${DB_USER}
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
+    healthcheck:
+      # Over TCP: while MySQL prepares its data directory, it listens only on a socket
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+
+  mailpit:
+    # No port on this computer, so nothing collides with the local shop. The proxy, which has the others, is not started.
+    ports: !reset []

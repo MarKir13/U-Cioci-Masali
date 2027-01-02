@@ -339,7 +339,8 @@ It prints created, updated, unchanged, deleted and rejected counts and writes ev
 `deploy/logs/importer.log`. Running it again changes nothing. Importer options can be added at the end, such as
 `--workers 4` on a slow machine. `--subset` imports categories 85 (Przyprawy) and 99 (Pielęgnacja okolic oczu)
 with their subcategories, from a 10 MB archive: enough for the E2E tests, and what CI uses. A subset run deletes
-nothing, so the installer's demo products stay. The exit code is 0 when done, 1 when something was rejected and 2
+nothing, so the installer's demo products stay. `--products cluster-products.json` imports the 1050 products of the
+shop on the cluster ([why and which](deploy/importer/README.md#the-products-of-the-cluster)) and deletes all others. The exit code is 0 when done, 1 when something was rejected and 2
 when init could not start or get the images.
 
 **If the image archive cannot be downloaded** (for example, the Release is gone), init stops and prints the command
@@ -656,6 +657,38 @@ and never give them to an AI tool:
 
 ```sh
 docker run --rm <shop image> php /opt/ciocia/scripts/cluster/generate-keys.php | docker secret create <name> -
+```
+
+### The data of the cluster
+
+The shop on the cluster does not install PrestaShop and does not import products. Its database and images come from a
+snapshot made in advance ([ADR 0017](docs/adr/0017-cluster-data-snapshot.md)): a clean shop with the 1050 products of
+[`cluster-products.json`](deploy/importer/README.md#the-products-of-the-cluster), without customers, orders, keys and
+passwords. Build it from the repository root; the local shop may be running:
+
+```sh
+sh deploy/snapshot/build.sh
+```
+
+It takes about 8 minutes and writes `deploy/snapshot/shop-data.tar.gz` (gitignored):
+
+| In the archive | Contents |
+|---|---|
+| `manifest.txt` | Date, git commit, PrestaShop version and number of products |
+| `db.sql` | The database, dumped from MySQL 5.7.41, the version on the cluster |
+| `img/`, `upload/`, `download/`, `modules/ps_imageslider/images/` | The complete content of the four volumes: PrestaShop's default files, product images with thumbnails, banner slides |
+
+The script stops if a table still has customer data or a key, if the dump does not load with the rights we have on the
+cluster, or if the files would take over 300 MB. What it removes is in
+[`deploy/snapshot/clean.sql`](deploy/snapshot/clean.sql).
+
+Build a new one after a change of the products, the importer or the tables of a module, from a clean checkout of `main`,
+so that the commit in the manifest says what is inside. Settings from `shop-settings.php` do not need one: the shop
+applies them at every start. Then publish it under the next number, and never replace a published archive:
+
+```sh
+gh release create shop-data-v1 deploy/snapshot/shop-data.tar.gz --latest=false \
+  --title "Data of the cluster shop, v1" --notes "Built by deploy/snapshot/build.sh (ADR 0017)"
 ```
 
 ### Proxy image on the cluster
