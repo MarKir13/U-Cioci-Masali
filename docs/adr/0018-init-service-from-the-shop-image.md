@@ -1,6 +1,6 @@
 # 0018. The init service: run from the shop image, with a list of snapshots
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2027-01-02
 - Authors: Piotr Bortnowski
 
@@ -74,7 +74,8 @@ beginning.
 
 `init` is a service with the shop image and the command above. In the database it takes a lock for the whole run, so a
 second copy waits and then finds nothing to do. The order is: check the archive, fill the volumes, write
-`.initialised` into each, load the database, and write `NW_SALT` and `CIOCIA_INIT_DONE` in one statement.
+`.initialised` into each, load the database, and write two new secrets of the newsletter module and `CIOCIA_INIT_DONE`
+in one statement.
 
 `init` also stops if one of the four folders is not a volume, because the files would disappear with its container.
 

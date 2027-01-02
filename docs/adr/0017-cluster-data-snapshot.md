@@ -1,6 +1,6 @@
 # 0017. The data of the cluster: a prepared snapshot
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2027-01-02
 - Authors: Piotr Bortnowski
 
