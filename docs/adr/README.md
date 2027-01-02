@@ -23,6 +23,7 @@ as "Superseded by NNNN".
 - [0015. Architecture of the Docker Swarm stack](0015-swarm-stack-architecture.md)
 - [0016. Layout of the shop image](0016-shop-image-layout.md)
 - [0017. The data of the cluster: a prepared snapshot](0017-cluster-data-snapshot.md)
+- [0018. The init service: run from the shop image, with a list of snapshots](0018-init-service-from-the-shop-image.md)
 
 ## Template
 

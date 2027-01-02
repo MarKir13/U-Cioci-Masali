@@ -1,12 +1,11 @@
 <?php
 // Waits until the database answers and `init` has filled it completely. Only reads.
 //
-// The sign that the data is complete is a row CIOCIA_INIT_DONE in the table ps_configuration. `init` (S2-07) must
-// write it as its very last step. Without it the shop could start on a half-loaded database.
+// The sign that the data is complete is the row MARKER (settings.php), which init-data.php writes at the very end.
+// Without it the shop could start on a half-loaded database.
 
 require __DIR__ . '/settings.php';
 
-const MARKER = 'CIOCIA_INIT_DONE';
 // Then stop with an error, and Swarm starts the container again. Long enough for a slow start of the database, short
 // enough not to delay a rollback (ADR 0015, "Start-up order").
 const TIMEOUT_SECONDS = 60;
