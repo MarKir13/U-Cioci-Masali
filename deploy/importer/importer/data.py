@@ -78,6 +78,15 @@ def load_brands(data_dir: Path, schema: dict) -> tuple[list[dict], list[tuple[st
     return valid, rejected
 
 
+def load_product_set(path: Path) -> set[int]:
+    """The source IDs of a product set, such as cluster-products.json. ValueError if the file is not one."""
+    content = json.loads(path.read_text(encoding="utf-8"))
+    ids = content.get("products") if isinstance(content, dict) else None
+    if not isinstance(ids, list) or not ids or not all(type(i) is int for i in ids):
+        raise ValueError('expected an object with "products", a list of source product IDs')
+    return set(ids)
+
+
 def with_images(products: list[dict], data_dir: Path) -> tuple[list[dict], list[tuple[int, str]]]:
     """The products whose image files are all there, and (id, reason) for the rest.
 
