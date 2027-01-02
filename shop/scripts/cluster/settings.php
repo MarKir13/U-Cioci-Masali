@@ -1,6 +1,10 @@
 <?php
 // Settings of the cluster container, read by the other scripts in this folder.
 
+// The row of ps_configuration that says the data is complete. init-data.php writes it as its very last step, with the name
+// of the snapshot as the value, and the shop does not start without it (wait-for-data.php).
+const MARKER = 'CIOCIA_INIT_DONE';
+
 /**
  * One setting: the Docker secret /run/secrets/<name in lowercase> if it exists, otherwise the environment variable.
  * So DB_PASSWORD is the secret `db_password` on the cluster and can be a plain variable in a local test.
