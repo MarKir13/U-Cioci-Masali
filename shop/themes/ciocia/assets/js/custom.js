@@ -545,12 +545,13 @@ document.addEventListener('DOMContentLoaded', function () {
 });
 
 /*
- * Cookie notice (templates/_partials/cookie-notice.tpl). The choice is saved in localStorage, so the
- * panel shows only until the visitor picks an option; after that only the "Cookies" tab is shown.
+ * Cookie notice (templates/_partials/cookie-notice.tpl). window.ciociaConsent (consent-mode.tpl, in the head)
+ * keeps the choice in localStorage and passes it to Google Consent Mode, so the panel shows only until the
+ * visitor picks an option; after that only the "Cookies" tab is shown.
  * Runs at once: this file loads after the footer, so the panel appears without a late jump.
  */
 (function () {
-  var STORAGE_KEY = 'ciocia_cookie_consent';
+  var consent = window.ciociaConsent;
   var notice = document.getElementById('ciocia-cookie-notice');
   var reopen = document.getElementById('ciocia-cookie-reopen');
   if (!notice || !reopen) return;
@@ -558,21 +559,6 @@ document.addEventListener('DOMContentLoaded', function () {
   var customize = notice.querySelector('[data-cookie-customize]');
   var analytics = notice.querySelector('[data-cookie-analytics]');
   var ads = notice.querySelector('[data-cookie-ads]');
-
-  // Storage can be blocked (private mode, site data off); then the panel simply shows again.
-  function readChoice() {
-    try {
-      return JSON.parse(window.localStorage.getItem(STORAGE_KEY));
-    } catch {
-      return null;
-    }
-  }
-  function saveChoice(choice) {
-    choice.date = new Date().toISOString();
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(choice));
-    } catch { /* keep working for this page view */ }
-  }
 
   // Leave room under the page for the fixed panel, so it never hides the last content. The small
   // "Cookies" tab needs none: as on the source shop it just overlaps the dark footer, and room for
@@ -593,7 +579,7 @@ document.addEventListener('DOMContentLoaded', function () {
   // As on the source: the first visit shows the short panel, the "Cookies" tab opens it with the
   // options already expanded, set to the saved choice.
   function showNotice(withDetails) {
-    var choice = readChoice() || {};
+    var choice = consent.read() || {};
     analytics.checked = Boolean(choice.analytics);
     ads.checked = Boolean(choice.ads);
     setDetails(withDetails);
@@ -603,7 +589,6 @@ document.addEventListener('DOMContentLoaded', function () {
   }
 
   function closeNotice(choice) {
-    if (choice) saveChoice(choice);
     // Only a keyboard user (focus ring shown in the panel) gets focus moved to the "Cookies" tab;
     // after a mouse click the tab would otherwise show a focus ring nobody asked for.
     var keyboardFocus = Boolean(notice.querySelector(':focus-visible'));
@@ -612,6 +597,8 @@ document.addEventListener('DOMContentLoaded', function () {
     reserveSpace();
     // The focused button disappears with the panel; hand focus to the control that brings it back.
     if (keyboardFocus) reopen.focus();
+    // Last: withdrawing analytics reloads the page
+    if (choice) consent.save(choice);
   }
 
   notice.querySelector('[data-cookie-accept]').addEventListener('click', function () {
@@ -632,11 +619,11 @@ document.addEventListener('DOMContentLoaded', function () {
   });
   // Escape closes a reopened panel without changing the saved choice; the first choice must be made.
   notice.addEventListener('keydown', function (event) {
-    if (event.key === 'Escape' && readChoice()) closeNotice(null);
+    if (event.key === 'Escape' && consent.read()) closeNotice(null);
   });
   window.addEventListener('resize', reserveSpace);
 
-  if (readChoice()) closeNotice(null);
+  if (consent.read()) closeNotice(null);
   else showNotice(false);
 })();
 

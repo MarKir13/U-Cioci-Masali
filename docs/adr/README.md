@@ -22,6 +22,7 @@ as "Superseded by NNNN".
 - [0014. Brand pages: scraped text, FAQ storage and import into manufacturers](0014-brand-pages.md)
 - [0015. Architecture of the Docker Swarm stack](0015-swarm-stack-architecture.md)
 - [0016. Layout of the shop image](0016-shop-image-layout.md)
+- [0018. Google Consent Mode v2 in basic mode](0018-consent-mode-basic.md)
 
 ## Template
 

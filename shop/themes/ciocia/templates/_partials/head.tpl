@@ -25,13 +25,18 @@
 {**
  * ciocia: a full copy of Classic's head, not {extends}. An included template with {extends} starts its own
  * inheritance chain, so head_microdata_special from product.tpl / product-list.tpl (JSON-LD) would never reach it.
- * Only change: viewport-fit=cover, so env(safe-area-inset-bottom) keeps the bottom bar above the iPhone home indicator.
+ * Changes: viewport-fit=cover, so env(safe-area-inset-bottom) keeps the bottom bar above the iPhone home indicator;
+ * consent-mode.tpl before the first hook, so no module can print a Google tag ahead of it.
  *}
 {block name='head_charset'}
   <meta charset="utf-8">
 {/block}
 {block name='head_ie_compatibility'}
   <meta http-equiv="x-ua-compatible" content="ie=edge">
+{/block}
+
+{block name='consent_mode'}
+  {include file='_partials/consent-mode.tpl'}
 {/block}
 
 {block name='head_seo'}
