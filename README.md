@@ -518,7 +518,7 @@ GitHub Actions runs six workflows:
 | [`ci.yml`](.github/workflows/ci.yml) | Every pull request and every push to `main` | `scraper`: ruff and the scraper unit tests. `repo-hygiene`: secrets (gitleaks) and repository limits over the history of `main` plus the PR. `infra-lint`: Dockerfiles, shell scripts, the compose file, PHP syntax and JavaScript (theme and E2E tests). `smoke`: a clean install of the shop, then `init --subset` twice (the second run must download nothing and create or delete nothing) and the smoke test again, then one run of the E2E suite on that data (report as the `e2e-reports` artifact), only when `changes` finds a change in `shop/`, `deploy/`, `scraper-results/`, `tests/` or the smoke and E2E scripts. So a PR that breaks the purchase scenario fails `ci-gate`. `ci-gate`: passes only if all jobs passed or were skipped |
 | [`pr-policy.yml`](.github/workflows/pr-policy.yml) | A pull request is opened, updated or relabelled | `ai-log`: a PR labelled `ai-assisted` must add or update a row in `docs/AI_LOG.md` |
 | [`secret-scan.yml`](.github/workflows/secret-scan.yml) | Nightly, or by hand from the Actions tab | Secrets and repository limits over every branch, the way the lecturer measures it |
-| [`publish.yml`](.github/workflows/publish.yml) | Every push to `main`, tags `etap*`, by hand; pull requests that change `shop/` or `deploy/proxy/` | `build`: the shop and proxy images for `linux/amd64`, pushed to GHCR only from `main` or an `etap*` tag; pull requests and manual runs on other branches only build; an `etap*` tag on a commit that is not on `main` fails before anything is pushed. `verify` (on `main` and `etap*` tags): pulls them without logging in, checks they are `amd64`, installs a local shop behind the published proxy (smoke test), then tests the published shop image on a copy of that shop's database with [`test-cluster-image.sh`](deploy/test-cluster-image.sh). `release` (on `etap*` tags): the GitHub Release, see [Handing in a stage](#handing-in-a-stage). Not a required check |
+| [`publish.yml`](.github/workflows/publish.yml) | Every push to `main`, tags `etap*`, by hand; pull requests that change `shop/`, `deploy/proxy/` or the workflow itself | `build`: the shop and proxy images for `linux/amd64`, pushed to GHCR only from `main` or an `etap*` tag; pull requests and manual runs on other branches only build; an `etap*` tag on a commit that is not on `main` fails before anything is pushed. `copy-mailpit`: our copy of Mailpit, pushed under the same condition; otherwise only a dry run. `verify` (on `main` and `etap*` tags): pulls all three images without logging in, checks they are `amd64`, installs a local shop behind the published proxy (smoke test), then tests the published shop image on a copy of that shop's database with [`test-cluster-image.sh`](deploy/test-cluster-image.sh). `release` (on `etap*` tags): the GitHub Release, see [Handing in a stage](#handing-in-a-stage). Not a required check |
 | [`e2e.yml`](.github/workflows/e2e.yml) | Every push to `main`, nightly, by hand (with a number of runs, default 3) | W4 stability: starts the shop as in the README, runs `init --subset`, then the E2E suite 3 times in a row with [`e2e-runs.sh`](.github/scripts/e2e-runs.sh), each run with its own seed. Pull requests get one run in `smoke` instead. The run's summary page shows each run's seed, result and time. Not a required check |
 | [`acceptance.yml`](.github/workflows/acceptance.yml) | Only by hand from the Actions tab (with a "subset" checkbox for a quick try), before tagging a stage | The lecturer's metrics on a clean start with all products, about an hour: the time from a clean clone to a shop with data, a second init that changes nothing, the catalogue numbers, 250 crawled pages without 4xx/5xx, 10 products against the source data, console errors, Lighthouse, a backup restored onto a clean environment, and 3 E2E runs on the restored shop. The run's summary page has a table with every check's value, limit and result, and the run fails if any check failed. See [Acceptance checks](#acceptance-checks). Not a required check |
 
@@ -578,22 +578,41 @@ prints the container status and logs.
 
 ### Published images
 
-`publish.yml` builds the two images on GitHub's `amd64` runners, which matches the Stage 2 cluster, and pushes them
-to GitHub's registry (GHCR). Both packages are public, so they can be pulled without logging in. The reasons are in
+`publish.yml` puts every image of the cluster stack into GitHub's registry (GHCR), for `linux/amd64`, which matches the
+Stage 2 cluster. It builds two of them and copies Mailpit from Docker Hub: the cluster nodes share one IP address, so
+Docker Hub's limit of 100 anonymous pulls per 6 hours could stop them. The packages have to be public, so that the
+nodes can pull them without logging in. The reasons are in
 [ADR 0006](docs/adr/0006-image-build-and-distribution.md) and [ADR 0016](docs/adr/0016-shop-image-layout.md).
 
-| Image | Built from |
-|---|---|
-| `ghcr.io/markir13/u-cioci-masali/shop` | `shop/`, target `cluster` |
-| `ghcr.io/markir13/u-cioci-masali/proxy` | `deploy/proxy/` |
+| Image | Made from | Tags |
+|---|---|---|
+| `ghcr.io/markir13/u-cioci-masali/shop` | `shop/`, target `cluster` | `sha-<commit>`, `main`, `etap*` |
+| `ghcr.io/markir13/u-cioci-masali/proxy` | `deploy/proxy/` | `sha-<commit>`, `main`, `etap*` |
+| `ghcr.io/markir13/u-cioci-masali/mailpit` | Exact copy of `axllent/mailpit` | Its version, `v1.32.0` |
+
+The data init image joins them with #130.
 
 | Tag | Points to |
 |---|---|
 | `sha-<7 characters of the commit>` | The image built from that commit of `main`; never moves |
 | `main` | The newest `main` |
 | `etap1` | The version handed in, once the tag `etap1` exists |
+| `v1.32.0` (Mailpit only) | That version of Mailpit |
 
-There is no `latest`. `shop/Dockerfile` makes two different images:
+There is no `latest`.
+
+To change the version of Mailpit, set it in `deploy/compose.yaml` and, with the digest of its `linux/amd64` image, in
+`MAILPIT_VERSION` and `MAILPIT_DIGEST` in `publish.yml`. This prints the digest:
+`docker buildx imagetools inspect axllent/mailpit:<version>`. The workflow fails if the two do not match.
+
+Before it pulls base images, `publish.yml` logs in to Docker Hub with a free account: the repository secrets
+`DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` (an access token that can only read public repositories). Without the secrets,
+as in pull requests from forks, it skips the login and pulls anonymously.
+
+A new package starts as private, and `verify` fails until the repository's owner makes it public, once: the package's
+page > Package settings > Change visibility. Then re-run the failed job.
+
+`shop/Dockerfile` makes two different images:
 
 | Target | For | Installer | Where it comes from |
 |---|---|---|---|
@@ -720,9 +739,9 @@ same result as CI and never shows your passwords.
 
 Only the version with the tag `etap1` is graded, and it must exist, with its release, at least 48 hours before the
 project meeting. Pushing the tag does the rest: `publish.yml` checks that the tag points to a commit on `main`,
-pushes both images under the tag, tests them (the job `verify`) and creates the GitHub Release. The release notes
-([`.github/scripts/release-notes.sh`](.github/scripts/release-notes.sh)) show how to start that version, its images
-and the newest `ci.yml`, `e2e.yml` and `acceptance.yml` run of the commit. GitHub adds the source code (zip and
+pushes the shop and proxy images under the tag, tests them (the job `verify`) and creates the GitHub Release. The
+release notes ([`.github/scripts/release-notes.sh`](.github/scripts/release-notes.sh)) show how to start that version,
+its images and the newest `ci.yml`, `e2e.yml` and `acceptance.yml` run of the commit. GitHub adds the source code (zip and
 tar.gz) by itself.
 
 1. Agree in the team that nothing is merged until the tag is pushed. The runs in the notes belong to one commit, so
