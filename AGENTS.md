@@ -243,8 +243,10 @@ Documentation is in English, except `docs/AI_LOG.md`.
   `img/c/` every page with the menu answers 500.
 - The data of the cluster is a snapshot built by `deploy/snapshot/build.sh` (ADR 0017) and published in a public Release, so
   nothing private may get into it. A new module that stores customers, orders or keys in its own columns needs them
-  added to the check in `build.sh`. A change of products, of the importer or of a module's tables reaches the cluster
-  only with a new snapshot and an empty database; settings from `shop-settings.php` do not need one.
+  added to the check in `build.sh`. One that keeps secrets or IDs of customers as settings in `ps_configuration` needs
+  them in `clean.sql`: the check finds only values that look random. A change of products, of the importer or of a
+  module's tables reaches the cluster only with a new snapshot and an empty database; settings from `shop-settings.php`
+  do not need one.
 - `init` never deletes tables, also after an interrupted load: keep it that way. `SNAPSHOTS` in `init-data.php` only
   grows: image files are named after IDs in the database, so a lost volume has to come from the snapshot named in the
   marker. Publish a Release before merging the line that names it, or `verify` in `publish.yml` fails.

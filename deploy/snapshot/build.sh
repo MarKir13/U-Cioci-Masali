@@ -36,16 +36,19 @@ compose() {
     -f deploy/compose.yaml -f deploy/snapshot/compose.yaml "$@"
 }
 
-# sql DATABASE: runs the SQL from standard input as root of the temporary database server
+# sql DATABASE: runs the SQL from standard input as root of the temporary database server. Fails if the SQL fails: the
+# result is kept first, because a pipe returns only the status of its last command and would hide an error of mysql.
 sql() {
   # shellcheck disable=SC2016 # the variables are expanded in the container
-  compose exec -T db sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -N -B -uroot --default-character-set=utf8mb4 "$1"' \
-    sh "$1" | tr -d '\r'
+  result=$(compose exec -T db sh -c \
+    'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -N -B -uroot --default-character-set=utf8mb4 "$1"' sh "$1") || return 1
+  printf '%s\n' "$result" | tr -d '\r'
 }
 
 # generated DATABASE QUERY: QUERY makes SQL statements, one per table or column, from information_schema; runs them all
 generated() {
-  echo "$2" | sql "$1" | sql "$1"
+  statements=$(echo "$2" | sql "$1") || return 1
+  printf '%s\n' "$statements" | sql "$1"
 }
 
 # The number of rows in every table of the database $1
@@ -70,7 +73,7 @@ trap 'exit 1' INT TERM
 
 echo "1/6 Installing a clean shop on MySQL 5.7..."
 # A build that was killed may have left its shop behind, and an old database would end up in the snapshot
-compose --profile init down -v --remove-orphans > /dev/null 2>&1
+compose --profile init down -v --remove-orphans > /dev/null
 compose up -d --build shop
 
 echo "2/6 Importing the products of cluster-products.json..."
@@ -88,6 +91,11 @@ left=$(generated prestashop "SELECT CONCAT('SELECT \"', table_name, '.', column_
     'id_cart', 'id_order', 'ip_address', 'http_referer', 'passwd', 'secure_key', 'token', 'reset_password_token',
     'client_secret');")
 [ -z "$left" ] || stop "These columns still have data, add their tables to deploy/snapshot/clean.sql:
+$left"
+# Modules also keep secrets as settings. 12 or more letters and digits in one piece are most likely a random text.
+left=$(echo "SELECT name FROM ps_configuration
+  WHERE value REGEXP '^[A-Za-z0-9]{12,}\$' AND value REGEXP '[0-9]';" | sql prestashop)
+[ -z "$left" ] || stop "These settings look like secrets, add them to deploy/snapshot/clean.sql:
 $left"
 
 echo "4/6 Dumping the database..."
@@ -128,9 +136,10 @@ compose run --rm --no-deps -T --entrypoint sh shop -c '
   sh "$(cat "$work/manifest.txt")" $folders < "$work/db.sql" > "$work/shop-data.tar.gz"
 
 # The size on the shared storage, in blocks of 4 KB as on most file systems: the many small thumbnails take more there
-# than their length
-size=$(tar -tvzf "$work/shop-data.tar.gz" | awk '$NF != "db.sql" { kb += 4 * int(($3 + 4095) / 4096) }
-  END { printf "%d", kb / 1000 }')
+# than their length. Listed by the tar of the container: the one of macOS prints other columns.
+size=$(compose run --rm --no-deps -T --entrypoint tar shop -tvzf - < "$work/shop-data.tar.gz" |
+  awk '$NF != "db.sql" { kb += 4 * int(($3 + 4095) / 4096) } END { printf "%d", kb / 1000 }')
+[ "$size" -gt 0 ] || stop "Could not measure the files in the archive, see the error above."
 [ "$size" -le "$MAX_MB" ] || stop "The files take $size MB, the limit is $MAX_MB MB."
 mv "$work/shop-data.tar.gz" "$archive"
 

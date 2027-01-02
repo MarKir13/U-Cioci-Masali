@@ -2,7 +2,8 @@
 -- the password and the keys. The snapshot is published in a public GitHub Release. Run by build.sh in its temporary
 -- shop, never in a shop in use. build.sh then checks every table, so it fails if something is missing here.
 
--- The demo customer John DOE with five orders. TRUNCATE also makes the first real order number 1.
+-- The demo customer John DOE with five orders, and the GDPR module's anonymous customer (see the settings below).
+-- TRUNCATE also makes the first real order number 1.
 TRUNCATE ps_customer;
 TRUNCATE ps_customer_group;
 TRUNCATE ps_cart;
@@ -26,8 +27,13 @@ TRUNCATE ps_mail;
 TRUNCATE ps_webservice_account;
 TRUNCATE ps_webservice_account_shop;
 TRUNCATE ps_webservice_permission;
--- A random text of this install, used to sign links in newsletter e-mails. `init` has to write a new one.
-DELETE FROM ps_configuration WHERE name = 'NW_SALT';
+-- Two random texts of the newsletter module: one signs links in its e-mails, the other is the secret part of the address
+-- of an exported list of subscribers. `init` has to write new ones.
+DELETE FROM ps_configuration WHERE name IN ('NW_SALT', 'PS_NEWSLETTER_RAND');
+
+-- The IDs of the GDPR module's anonymous customer, who gets the carts of an erased one. That customer was deleted above,
+-- and the first person who registers would get the same ID. Without these settings the module uses 0, which is nobody.
+DELETE FROM ps_configuration WHERE name IN ('PSGDPR_ANONYMOUS_CUSTOMER', 'PSGDPR_ANONYMOUS_ADDRESS');
 
 -- The back office account stays, because set-admin-password.php changes the existing one at the start of the shop.
 -- Until then nobody can log in: '!' is not a hash of any password.

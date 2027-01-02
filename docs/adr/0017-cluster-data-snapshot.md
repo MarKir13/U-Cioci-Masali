@@ -72,8 +72,9 @@ A mounted volume hides the files that the image has in the same folder, so someb
    the example passwords.
 2. It imports the products of `deploy/importer/cluster-products.json` (1050 in the shop).
 3. `deploy/snapshot/clean.sql` removes the demo customers and orders, visits, logs, the Webservice key, the password of
-   the back office and the secret text of the newsletter module. Then the script looks through every table for columns
-   that point to a customer or hold a secret, and stops if one still has data.
+   the back office, two secret texts of the newsletter module, and the GDPR module's link to the anonymous customer
+   deleted with the demo ones. Then the script looks through every table for columns that point to a customer or hold a
+   secret, and through the settings for values that look random. It stops if it finds any.
 4. It dumps the database and loads the dump again as a user with rights only to one database, as on the cluster. The
    number of rows in every table has to be the same.
 5. It packs `manifest.txt`, `db.sql` and the four folders that are volumes into `shop-data.tar.gz`, and stops if they
@@ -87,8 +88,9 @@ nothing.
 
 ## Consequences
 
-- `init` (second pull request of #130) downloads the archive, checks it, fills the volumes, loads the dump, writes a new
-  `NW_SALT` into `ps_configuration` (the secret text removed in step 3) and, as the last step, `CIOCIA_INIT_DONE`.
+- `init` (second pull request of #130) downloads the archive, checks it, fills the volumes, loads the dump, writes new
+  values of `NW_SALT` and `PS_NEWSLETTER_RAND` into `ps_configuration` (the secret texts removed in step 3) and, as the
+  last step, `CIOCIA_INIT_DONE`.
 - The address in the dump is `snapshot.test:8443`, and its back office account has no valid password. The shop replaces
   both at its start, and makes its Webservice key (ADR 0016).
 - The settings in the dump do not have to be current: the shop applies `shop-settings.php` at every start. A new
