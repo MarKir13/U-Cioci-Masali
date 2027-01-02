@@ -4,9 +4,12 @@
 # shop: does it apply them, without adding or losing data?
 # CI runs it on the published image (job `verify` in publish.yml).
 #
+# With --content-only it checks only the content (section 0). That needs no running shop and starts no container. CI
+# runs it so on pull requests, before anything is published (job `build`).
+#
 # Usage, from the repo root, with the local shop running:
 #   docker build --platform linux/amd64 --target cluster -t ciocia-shop:cluster shop
-#   sh deploy/test-cluster-image.sh [image]
+#   sh deploy/test-cluster-image.sh [--content-only] [image]
 #
 # The data is a copy of the local shop's database in a temporary container. The local shop is only read and keeps
 # running. Everything the test creates is called ciocia-cluster-test* and removed at the end. About 3 minutes.
@@ -16,6 +19,17 @@ set -eu
 # off, as in backup.sh.
 export MSYS_NO_PATHCONV=1
 
+content_only=no
+if [ "${1:-}" = --content-only ]; then
+  content_only=yes
+  shift
+fi
+case "${1:-}" in
+  -*)
+    echo "Unknown option: $1. Usage: sh deploy/test-cluster-image.sh [--content-only] [image]" >&2
+    exit 2
+    ;;
+esac
 image="${1:-ciocia-shop:cluster}"
 test=ciocia-cluster-test
 admin="admin-cluster-test"
@@ -152,6 +166,60 @@ login() {
   fi
 }
 
+# Section 0. Reads only the image, so it works without the local shop.
+check_content() {
+  echo "0. What is in the image"
+  check "Platform" "$(docker image inspect -f '{{.Os}}/{{.Architecture}}' "$image")" linux/amd64
+  # Every layer, not only the finished file system: a file deleted in a later layer would still be in the image
+  mkdir "$secrets/layers"
+  docker save "$image" | tar -C "$secrets/layers" -xf -
+  find "$secrets/layers" -type f | while read -r layer; do
+    tar -tf "$layer" 2> /dev/null || true # the other files in there are JSON, not layers
+  done > "$secrets/files.txt"
+  # The size as `docker image ls` shows it with the containerd store, which the limit is checked with (ADR 0016): the
+  # unpacked files, in blocks of 4 KB as on a disk, plus the compressed layers. Not from `docker history`: on a Mac with
+  # Apple Silicon it gave 0 MB for this image, so the check passed whatever the size was.
+  # In the list of GNU tar the size is column 3, after owner/group; in the list of macOS's tar it is column 5.
+  unpacked=$(find "$secrets/layers" -type f | while read -r layer; do
+    tar -tvf "$layer" 2> /dev/null || true
+  done | awk '/^d/ { blocks++ } /^-/ { size = $2 ~ "/" ? $3 : $5; blocks += int((size + 4095) / 4096) }
+    END { printf "%d", blocks * 4096 / 1000000 }')
+  # `docker save` gives the layers compressed or not, depending on the image store. gzip ends with 2 after a mere
+  # warning, such as one about the date of a layer (1970).
+  compressed=$(find "$secrets/layers" -type f | while read -r layer; do
+    if gzip -t "$layer" 2> /dev/null; then cat "$layer"; else gzip -qc < "$layer" || [ $? -eq 2 ]; fi
+  done | wc -c)
+  compressed=$((compressed / 1000000))
+  size=$((unpacked + compressed))
+  rm -rf "$secrets/layers"
+  check "Size at most 1200 MB ($size MB: $unpacked unpacked, $compressed compressed)" \
+    "$([ "$size" -le 1200 ] && echo yes || echo no)" yes
+  check "Layers contain the shop" "$(grep -c '^var/www/html/index.php$' "$secrets/files.txt")" 1
+  # The official PrestaShop image keeps the installer in /tmp/data-ps/prestashop and copies it from there
+  unwanted=$(grep -E \
+    '^(var/www/html|tmp/data-ps/prestashop)/install/|^(var/www/html|opt)/.*/tests/|(^|/)\.env$' "$secrets/files.txt" |
+    grep -v '/node_modules/' | head -5 || true)
+  check "Installer, tests or .env in any layer" "${unwanted:-none}" none
+}
+
+# Prints the result. Ends the test with an error if a check failed.
+finish() {
+  if [ "$failed" -ne 0 ]; then
+    echo "Some checks failed"
+    exit 1
+  fi
+  echo "All checks passed"
+}
+
+if [ "$content_only" = yes ]; then
+  # Not `cleanup`: it would remove the containers of a full test that runs at the same time
+  trap 'rm -rf "$secrets"' EXIT
+  trap 'exit 1' INT TERM
+  check_content
+  finish
+  exit 0
+fi
+
 if [ -z "$(compose ps -q --status running shop)" ]; then
   echo "The local shop is not running. Start it: docker compose -f deploy/compose.yaml up -d --wait" >&2
   rm -rf "$secrets"
@@ -191,21 +259,7 @@ orders=$(query 'SELECT COUNT(*) FROM ps_orders;')
 # Checked in step 1. Started already now, because it waits a minute for the marker of `init`.
 start_container "$test"
 
-echo "0. What is in the image"
-check "Platform" "$(docker image inspect -f '{{.Os}}/{{.Architecture}}' "$image")" linux/amd64
-size=$(docker history --human=false --format '{{.Size}}' "$image" | awk '{ sum += $1 } END { printf "%d", sum / 1000000 }')
-check "Unpacked layers at most 1200 MB ($size MB)" "$([ "$size" -le 1200 ] && echo yes || echo no)" yes
-# Every layer, not only the finished file system: a file deleted in a later layer would still be in the image
-mkdir "$secrets/layers"
-docker save "$image" | tar -C "$secrets/layers" -xf -
-find "$secrets/layers" -type f | while read -r layer; do
-  tar -tf "$layer" 2> /dev/null || true # the other files in there are JSON, not layers
-done > "$secrets/files.txt"
-rm -rf "$secrets/layers"
-check "Layers contain the shop" "$(grep -c '^var/www/html/index.php$' "$secrets/files.txt")" 1
-unwanted=$(grep -E '^var/www/html/install/|^(var/www/html|opt)/.*/tests/|(^|/)\.env$' "$secrets/files.txt" |
-  grep -v '/node_modules/' | head -5 || true)
-check "Installer, tests or .env in any layer" "${unwanted:-none}" none
+check_content
 
 echo "1. Without the marker of init the shop must not start"
 code=$(docker wait "$test")
@@ -302,8 +356,4 @@ check "Apache workers under 40 connections (limit 20)" "$workers" 20
 docker stop -t 30 "$test" > /dev/null
 check "Exit code after docker stop" "$(docker inspect -f '{{.State.ExitCode}}' "$test")" 0
 
-if [ "$failed" -ne 0 ]; then
-  echo "Some checks failed"
-  exit 1
-fi
-echo "All checks passed"
+finish

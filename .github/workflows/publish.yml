@@ -3,9 +3,9 @@ name: Publish images
 # Builds the shop and proxy images for linux/amd64 and pushes them to GitHub's registry (GHCR),
 # so the Stage 2 cluster can pull them. The shop image is the one for the cluster (target `cluster`, ADR 0016).
 # The local one holds the installer, so it is never published: `up -d --build` builds it.
-# Only main and etap* tags push; pull requests and manual runs from any other branch only build. An etap* tag
-# (the version handed in for grading, such as etap1) must point to a commit on main; it also gets a GitHub
-# Release (job `release`). Steps in the README, "Handing in a stage".
+# Only main and etap* tags push; pull requests and manual runs from any other branch only build, and check what is in
+# the shop image. An etap* tag (the version handed in for grading, such as etap1) must point to a commit on main; it
+# also gets a GitHub Release (job `release`). Steps in the README, "Handing in a stage".
 on:
   push:
     branches: [main]
@@ -14,6 +14,7 @@ on:
     paths:
       - "shop/**"
       - "deploy/proxy/**"
+      - "deploy/test-cluster-image.sh"
       - ".github/workflows/publish.yml"
   workflow_dispatch:
 
@@ -94,6 +95,9 @@ jobs:
           target: ${{ matrix.target }}
           platforms: linux/amd64
           push: ${{ env.PUBLISH == 'true' }}
+          # An image that is not pushed goes to the runner's Docker instead, for the next step. Without this it would
+          # stay in the build cache, where `docker` does not see it.
+          load: ${{ env.PUBLISH != 'true' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           # One plain image per tag. By default a provenance record (how the image was built) is
@@ -102,6 +106,13 @@ jobs:
           # Keeps layers between runs (GitHub Actions cache), one cache per image
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+      # Before the merge: size, no installer, tests or .env in any layer. The full test needs a running shop and runs
+      # in `verify`, on the published image.
+      - name: Check the content of the cluster image
+        if: env.PUBLISH != 'true' && matrix.image == 'shop'
+        env:
+          IMAGE: ${{ fromJSON(steps.meta.outputs.json).tags[0] }}
+        run: sh deploy/test-cluster-image.sh --content-only "$IMAGE"
 
   # On main (a push or a manual run) and on etap* tags: pull the images just pushed, without logging in,
   # and test them. This is how Stage 2 nodes get them, so the packages must be public. The shop image has no

@@ -106,6 +106,7 @@ Run from the repository root unless noted.
 | Review the open PRs that wait for your review (Claude Code; prints review comments to paste, posts nothing) | `/review-prs`, or `/review-prs 67` for chosen PRs |
 | Build the cluster image | `docker build --platform linux/amd64 --target cluster -t ciocia-shop:cluster shop` |
 | Test the cluster image on a copy of the database of the running local shop, which it only reads (about 3 min) | `sh deploy/test-cluster-image.sh` |
+| Check only the content of the cluster image: platform, size, no installer, tests or `.env` (no running shop needed; CI runs it on PRs) | `sh deploy/test-cluster-image.sh --content-only` |
 | Back up the running shop into `deploy/backups/` (gitignored, holds customer data) | `sh deploy/backup.sh` |
 | Restore a backup into the running shop: replaces its database and images, asks first (`--yes` skips the question) | `sh deploy/restore.sh deploy/backups/<archive>.tar.gz` |
 | Preview the notes of a stage release (needs `gh` logged in; steps in README, "Handing in a stage") | `TAG=etap1 SHA=$(git rev-parse origin/main) sh .github/scripts/release-notes.sh` |
