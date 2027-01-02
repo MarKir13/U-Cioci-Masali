@@ -659,6 +659,38 @@ and never give them to an AI tool:
 docker run --rm <shop image> php /opt/ciocia/scripts/cluster/generate-keys.php | docker secret create <name> -
 ```
 
+### The data of the cluster
+
+The shop on the cluster does not install PrestaShop and does not import products. Its database and images come from a
+snapshot made in advance ([ADR 0017](docs/adr/0017-cluster-data-snapshot.md)): a clean shop with the 1050 products of
+[`cluster-products.json`](deploy/importer/README.md#the-products-of-the-cluster), without customers, orders, keys and
+passwords. Build it from the repository root; the local shop may be running:
+
+```sh
+sh deploy/snapshot/build.sh
+```
+
+It takes about 8 minutes and writes `deploy/snapshot/shop-data.tar.gz` (gitignored):
+
+| In the archive | Contents |
+|---|---|
+| `manifest.txt` | Date, git commit, PrestaShop version and number of products |
+| `db.sql` | The database, dumped from MySQL 5.7.41, the version on the cluster |
+| `img/`, `upload/`, `download/`, `modules/ps_imageslider/images/` | The complete content of the four volumes: PrestaShop's default files, product images with thumbnails, banner slides |
+
+The script stops if a table still has customer data or a key, if the dump does not load with the rights we have on the
+cluster, or if the files would take over 300 MB. What it removes is in
+[`deploy/snapshot/clean.sql`](deploy/snapshot/clean.sql).
+
+Build a new one after a change of the products, the importer or the tables of a module, from a clean checkout of `main`,
+so that the commit in the manifest says what is inside. Settings from `shop-settings.php` do not need one: the shop
+applies them at every start. Then publish it under the next number, and never replace a published archive:
+
+```sh
+gh release create shop-data-v1 deploy/snapshot/shop-data.tar.gz --latest=false \
+  --title "Data of the cluster shop, v1" --notes "Built by deploy/snapshot/build.sh (ADR 0017)"
+```
+
 ### Proxy image on the cluster
 
 The proxy takes the same variables as in `compose.yaml`: `SHOP_HOST` and `HTTPS_PORT`, the address in the browser. On the

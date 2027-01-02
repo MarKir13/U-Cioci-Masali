@@ -108,6 +108,7 @@ Run from the repository root unless noted.
 | Review the open PRs that wait for your review (Claude Code; prints review comments to paste, posts nothing) | `/review-prs`, or `/review-prs 67` for chosen PRs |
 | Build the cluster image | `docker build --platform linux/amd64 --target cluster -t ciocia-shop:cluster shop` |
 | Test the cluster image on a copy of the database of the running local shop, which it only reads (about 3 min) | `sh deploy/test-cluster-image.sh` |
+| Build the data of the cluster, `deploy/snapshot/shop-data.tar.gz` (gitignored), in a temporary shop of its own (about 8 min). Only a person publishes it (README, "The data of the cluster") | `sh deploy/snapshot/build.sh` |
 | Back up the running shop into `deploy/backups/` (gitignored, holds customer data) | `sh deploy/backup.sh` |
 | Restore a backup into the running shop: replaces its database and images, asks first (`--yes` skips the question) | `sh deploy/restore.sh deploy/backups/<archive>.tar.gz` |
 | Preview the notes of a stage release (needs `gh` logged in; steps in README, "Handing in a stage") | `TAG=etap1 SHA=$(git rev-parse origin/main) sh .github/scripts/release-notes.sh` |
@@ -238,6 +239,10 @@ Documentation is in English, except `docs/AI_LOG.md`.
 - The cluster container starts only when `ps_configuration` has the row `CIOCIA_INIT_DONE`. The `init` service (#130)
   writes it as its very last step, after the data and PrestaShop's default files in the volumes: without the folder
   `img/c/` every page with the menu answers 500.
+- The data of the cluster is a snapshot built by `deploy/snapshot/build.sh` (ADR 0017) and published in a public Release, so
+  nothing private may get into it. A new module that stores customers, orders or keys in its own columns needs them
+  added to the check in `build.sh`. A change of products, of the importer or of a module's tables reaches the cluster
+  only with a new snapshot and an empty database; settings from `shop-settings.php` do not need one.
 - The cluster image allows 20 Apache workers (`shop/config/apache-workers.conf`), because the shared database server has
   151 connections for all teams. Do not raise it without measuring.
 - Images for the Stage 2 cluster come only from `publish.yml`, built on `amd64` runners. A local build on Apple Silicon
