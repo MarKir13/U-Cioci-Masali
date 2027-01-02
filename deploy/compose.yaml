@@ -73,6 +73,7 @@ services:
   # Catches every e-mail the shop sends (SMTP mailpit:1025, inside the Compose network only).
   # Read them at http://localhost:8025 (MAILPIT_PORT); the port is bound to this machine only.
   mailpit:
+    # The cluster uses our copy of this version in GHCR. Change it in .github/workflows/publish.yml too.
     image: axllent/mailpit:v1.32.0
     restart: unless-stopped
     ports:
