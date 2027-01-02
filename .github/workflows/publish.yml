@@ -145,6 +145,9 @@ jobs:
       # Its content, and its start with new settings on a copy of the database of the shop above
       - name: Test the published cluster image
         run: sh deploy/test-cluster-image.sh "$CLUSTER_IMAGE"
+      # Its first start on an empty MySQL 5.7, with the data from the GitHub Release (ADR 0018)
+      - name: Test init with the published snapshot
+        run: sh deploy/test-init.sh "$CLUSTER_IMAGE"
       - name: Container status and logs
         if: failure()
         run: |
