@@ -176,16 +176,28 @@ check_content() {
   find "$secrets/layers" -type f | while read -r layer; do
     tar -tf "$layer" 2> /dev/null || true # the other files in there are JSON, not layers
   done > "$secrets/files.txt"
-  # The unpacked size of the files in all layers. Not from `docker history`: on a Mac with Apple Silicon it gave 0 MB for
-  # this image, so the check passed whatever the size was.
-  bytes=$(find "$secrets/layers" -type f | while read -r layer; do
-    tar -xOf "$layer" 2> /dev/null || true
+  # The size as `docker image ls` shows it with the containerd store, which the limit is checked with (ADR 0016): the
+  # unpacked files, in blocks of 4 KB as on a disk, plus the compressed layers. Not from `docker history`: on a Mac with
+  # Apple Silicon it gave 0 MB for this image, so the check passed whatever the size was.
+  # In the list of GNU tar the size is column 3, after owner/group; in the list of macOS's tar it is column 5.
+  unpacked=$(find "$secrets/layers" -type f | while read -r layer; do
+    tar -tvf "$layer" 2> /dev/null || true
+  done | awk '/^d/ { blocks++ } /^-/ { size = $2 ~ "/" ? $3 : $5; blocks += int((size + 4095) / 4096) }
+    END { printf "%d", blocks * 4096 / 1000000 }')
+  # `docker save` gives the layers compressed or not, depending on the image store. gzip ends with 2 after a mere
+  # warning, such as one about the date of a layer (1970).
+  compressed=$(find "$secrets/layers" -type f | while read -r layer; do
+    if gzip -t "$layer" 2> /dev/null; then cat "$layer"; else gzip -qc < "$layer" || [ $? -eq 2 ]; fi
   done | wc -c)
-  size=$((bytes / 1000000))
+  compressed=$((compressed / 1000000))
+  size=$((unpacked + compressed))
   rm -rf "$secrets/layers"
-  check "Unpacked layers at most 1200 MB ($size MB)" "$([ "$size" -le 1200 ] && echo yes || echo no)" yes
+  check "Size at most 1200 MB ($size MB: $unpacked unpacked, $compressed compressed)" \
+    "$([ "$size" -le 1200 ] && echo yes || echo no)" yes
   check "Layers contain the shop" "$(grep -c '^var/www/html/index.php$' "$secrets/files.txt")" 1
-  unwanted=$(grep -E '^var/www/html/install/|^(var/www/html|opt)/.*/tests/|(^|/)\.env$' "$secrets/files.txt" |
+  # The official PrestaShop image keeps the installer in /tmp/data-ps/prestashop and copies it from there
+  unwanted=$(grep -E \
+    '^(var/www/html|tmp/data-ps/prestashop)/install/|^(var/www/html|opt)/.*/tests/|(^|/)\.env$' "$secrets/files.txt" |
     grep -v '/node_modules/' | head -5 || true)
   check "Installer, tests or .env in any layer" "${unwanted:-none}" none
 }

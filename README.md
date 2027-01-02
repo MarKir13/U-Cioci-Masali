@@ -613,10 +613,10 @@ docker build --platform linux/amd64 --target cluster -t ciocia-shop:cluster shop
 sh deploy/test-cluster-image.sh
 ```
 
-The test takes about 3 minutes. It checks the platform, the size (at most 1.2 GB unpacked) and that no layer holds the
-installer, tests or a `.env` file. Then it starts the image on a copy of the local shop's database, with another
-address, new secrets and a changed `shop-settings.php`, and checks that the shop uses them and that no table gained or
-lost a row. The local shop is only read and keeps running.
+The test takes about 3 minutes. It checks the platform, the size (at most 1.2 GB, counted as in ADR 0016: unpacked files
+plus compressed layers) and that no layer holds the installer, tests or a `.env` file. Then it starts the image on a
+copy of the local shop's database, with another address, new secrets and a changed `shop-settings.php`, and checks that
+the shop uses them and that no table gained or lost a row. The local shop is only read and keeps running.
 
 To check only what is in the image, without a running shop:
 
@@ -624,8 +624,9 @@ To check only what is in the image, without a running shop:
 sh deploy/test-cluster-image.sh --content-only
 ```
 
-`publish.yml` runs this on pull requests, on the image built there, so a wrong image fails before the merge and is never
-pushed. After the merge, `verify` runs the full test on the published image.
+`publish.yml` runs this on pull requests, on the image built there, so a wrong image shows as a failed check before the
+merge. It is not a required check, so GitHub still allows the merge, and then the image is pushed: do not merge while it
+is red. After the merge, `verify` runs the full test on the published image.
 
 On every start (`shop/scripts/cluster/entrypoint.sh`) the container:
 
