@@ -453,7 +453,7 @@ must return a PDF. The invoice is attached to the HTML report as `invoice-<order
 
 | Path | Contents |
 |---|---|
-| `tests/e2e/` | `smoke.spec.js` (home page over HTTPS, no console errors) and `order.spec.js` (the W4 scenario, one step per point of the brief) |
+| `tests/e2e/` | `smoke.spec.js` (home page over HTTPS, no console errors), `consent.spec.js` (cookie consent, with Google replaced by a fake) and `order.spec.js` (the W4 scenario, one step per point of the brief) |
 | `tests/pages/` | One file per area of the shop (catalog, search, cart, account, checkout, orders) with its selectors and actions |
 | `tests/support/` | Shared code: fixtures (`test`, `rng`, `consoleErrors`), seeded random numbers, test data |
 
