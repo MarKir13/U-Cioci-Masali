@@ -77,6 +77,8 @@ Run from the repository root unless noted.
 | Stop, keeping data | `docker compose -f deploy/compose.yaml down` |
 | Data init, right after `up -d`: downloads the images if missing, waits for the shop, imports (`--subset`: 54 products, as in CI) | `docker compose -f deploy/compose.yaml --profile init run --rm --build init` |
 | Only the import, with the images already in `scraper-results/images/` (`--limit N` for a quick run) | `docker compose -f deploy/compose.yaml --profile init run --rm --build importer` |
+| Data init with the products of the cluster (1050); deletes the shop's other products | `docker compose -f deploy/compose.yaml --profile init run --rm --build init --products cluster-products.json` |
+| Write `deploy/importer/cluster-products.json` again, after a change in `products.jsonl` or `variants.json` (from `deploy/importer/`) | `python -m importer.choose_products` |
 | Download the images from the source shop (init's fallback; only when a person asks, rule 7) | `docker compose -f deploy/compose.yaml --profile init run --rm --build scraper images` |
 | Set only the category order in the saved results from the source shop's parent pages, without the sitemap or products (only when a person asks, rule 7; from `scraper/`) | `python -m scraper positions` |
 | Scraper unit tests (from `scraper/`) | `python -m pytest` |
@@ -210,6 +212,9 @@ Documentation is in English, except `docs/AI_LOG.md`.
   category page from 576 px: the menus and the phone views use fixed lists of names in `ps_mainmenu.tpl` and
   `custom.js` (`ciociaPhoneOrder`), as the source re-sorts its menus in the browser. Check an order change on screen,
   not in the HTML (table in README, "Loading the data into the shop").
+- The cluster gets only the products in `deploy/importer/cluster-products.json`, because its storage limit is 500 MB. The
+  file is written by `importer/choose_products.py`; do not edit it by hand. Its products keep all their images, since
+  the acceptance crawl compares the number of images with the source.
 - Brand texts (manufacturer description, short description, meta tags and FAQ) come from
   `scraper-results/brands.json`, not from the back office (ADR 0014): the importer overwrites them. The manufacturer's
   meta title holds the source page's H1, because the theme prints it as the heading. `brands.json` must not contain

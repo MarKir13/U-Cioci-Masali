@@ -339,7 +339,8 @@ It prints created, updated, unchanged, deleted and rejected counts and writes ev
 `deploy/logs/importer.log`. Running it again changes nothing. Importer options can be added at the end, such as
 `--workers 4` on a slow machine. `--subset` imports categories 85 (Przyprawy) and 99 (Pielęgnacja okolic oczu)
 with their subcategories, from a 10 MB archive: enough for the E2E tests, and what CI uses. A subset run deletes
-nothing, so the installer's demo products stay. The exit code is 0 when done, 1 when something was rejected and 2
+nothing, so the installer's demo products stay. `--products cluster-products.json` imports the 1050 products of the
+shop on the cluster ([why and which](deploy/importer/README.md#the-products-of-the-cluster)) and deletes all others. The exit code is 0 when done, 1 when something was rejected and 2
 when init could not start or get the images.
 
 **If the image archive cannot be downloaded** (for example, the Release is gone), init stops and prints the command
