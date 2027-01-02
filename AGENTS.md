@@ -48,7 +48,7 @@ Full findings: `docs/scraper-recon.md` (on PR #4 until it merges). The essential
 | E2E tests | Playwright 1.64.1, headless Chromium, pinned in `tests/package.json` (Selenium is not allowed) |
 | Test mail | Mailpit or MailHog in a container |
 | Linters | hadolint 2.15.1, shellcheck 0.11.0, `php -l` (`php:8.1.34-cli`), all as Docker images; ESLint 10.13.0 on Node 24, pinned in the root `package.json` (development tools only) |
-| Published images | `ghcr.io/markir13/u-cioci-masali/shop` (target `cluster`, without the installer) and `.../proxy`, `linux/amd64`, built by `publish.yml`; tags `sha-<7 characters>`, `main`, `etap*` |
+| Published images | `ghcr.io/markir13/u-cioci-masali/shop` (target `cluster`, without the installer) and `.../proxy`, `linux/amd64`, built by `publish.yml`; tags `sha-<7 characters>`, `main`, `etap*`. `.../mailpit`: copy of the Docker Hub image, tag = its version |
 
 | Path | Contents |
 |---|---|
@@ -241,6 +241,9 @@ Documentation is in English, except `docs/AI_LOG.md`.
 - An `etap*` tag runs the `publish.yml` of the tagged commit, and `build` fails unless that commit is on `main`. So
   a change to the release flow can only be tried with a trial tag (`etap0-test`) after its PR is merged. Only a person
   pushes tags; delete a trial tag with its release (`gh release delete <tag> --cleanup-tag`) and its GHCR versions.
+- The stack takes Mailpit from our GHCR copy, never from Docker Hub. Its version is in `deploy/compose.yaml` and, with the
+  digest of the `linux/amd64` image, in `publish.yml`: change all three together. Any new helper image needs a copy too.
+- A new GHCR package is private until the owner makes it public, and `verify` fails until then.
 - GHCR image names must be lowercase, while the repository owner is `MarKir13`.
 - Without `SHOP_IMAGE` and `PROXY_IMAGE`, every Compose project builds into the same tags `ciocia-shop:local` and
   `ciocia-proxy:local`, whatever `-p` says. Set both to your own names for a second local stack.

@@ -33,6 +33,13 @@ SHA=$commit
 # The images are tagged sha-<first 7 characters of the commit>, as metadata-action in publish.yml makes them
 short=$(echo "$SHA" | cut -c1-7)
 
+# Our copy of Mailpit has one tag, its version, set in publish.yml of the tagged commit. Older commits have none.
+mailpit=$(git show "$SHA:.github/workflows/publish.yml" 2>/dev/null | sed -n 's/^  MAILPIT_VERSION: //p')
+mailpit_row=
+if [ -n "$mailpit" ]; then
+  mailpit_row="| Mailpit, our copy | \`$IMAGES/mailpit:$mailpit\` | - |"
+fi
+
 # run_row WORKFLOW_FILE: one table row with the newest run of that workflow for the commit
 run_row() {
   # The workflow file as it is in the tagged commit, not in the working tree. acceptance.yml, for example, may not
@@ -72,12 +79,13 @@ git clone --branch $TAG https://github.com/$REPO.git
 ## Images
 
 Built for \`linux/amd64\` by \`publish.yml\`, public in GitHub's registry, so they can be pulled without logging in.
-Both tags of each row are the same image.
+Two tags in one row are the same image.
 
 | Image | Tag | Same image |
 |---|---|---|
 | Shop, for the cluster | \`$IMAGES/shop:$TAG\` | \`$IMAGES/shop:sha-$short\` |
 | Proxy | \`$IMAGES/proxy:$TAG\` | \`$IMAGES/proxy:sha-$short\` |
+$mailpit_row
 
 The shop image has no installer and needs a filled database, so it runs only in the Docker Swarm stack. The local start
 above builds its own.
