@@ -1,11 +1,12 @@
 import { test as base, expect } from "@playwright/test";
 import { createRandom, seed } from "./random.js";
 
-// Key under which the theme saves the cookie choice (shop/themes/ciocia/assets/js/custom.js, #62)
+// Key under which the theme saves the cookie choice (shop/themes/ciocia/templates/_partials/consent-mode.tpl)
 const COOKIE_CONSENT_KEY = "ciocia_cookie_consent";
 
 export const test = base.extend({
-  // Cookie panel from the theme: saved as accepted before every page load, so it never covers buttons.
+  // Cookie panel from the theme: a choice is saved before every page load, so it never covers buttons. Analytics is
+  // refused, and then no Google tag loads (ADR 0018), so test runs stay out of GA4.
   // A test that checks the panel itself turns this off with test.use({ acceptCookies: false }).
   acceptCookies: [true, { option: true }],
 
