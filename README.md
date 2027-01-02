@@ -518,7 +518,7 @@ GitHub Actions runs six workflows:
 | [`ci.yml`](.github/workflows/ci.yml) | Every pull request and every push to `main` | `scraper`: ruff and the scraper unit tests. `repo-hygiene`: secrets (gitleaks) and repository limits over the history of `main` plus the PR. `infra-lint`: Dockerfiles, shell scripts, the compose file, PHP syntax and JavaScript (theme and E2E tests). `smoke`: a clean install of the shop, then `init --subset` twice (the second run must download nothing and create or delete nothing) and the smoke test again, then one run of the E2E suite on that data (report as the `e2e-reports` artifact), only when `changes` finds a change in `shop/`, `deploy/`, `scraper-results/`, `tests/` or the smoke and E2E scripts. So a PR that breaks the purchase scenario fails `ci-gate`. `ci-gate`: passes only if all jobs passed or were skipped |
 | [`pr-policy.yml`](.github/workflows/pr-policy.yml) | A pull request is opened, updated or relabelled | `ai-log`: a PR labelled `ai-assisted` must add or update a row in `docs/AI_LOG.md` |
 | [`secret-scan.yml`](.github/workflows/secret-scan.yml) | Nightly, or by hand from the Actions tab | Secrets and repository limits over every branch, the way the lecturer measures it |
-| [`publish.yml`](.github/workflows/publish.yml) | Every push to `main`, tags `etap*`, by hand; pull requests that change `shop/` or `deploy/proxy/` | `build`: the shop and proxy images for `linux/amd64`, pushed to GHCR only from `main` or an `etap*` tag; pull requests and manual runs on other branches only build; an `etap*` tag on a commit that is not on `main` fails before anything is pushed. `verify` (on `main` and `etap*` tags): pulls them without logging in, checks they are `amd64`, installs a local shop behind the published proxy (smoke test), then tests the published shop image on a copy of that shop's database with [`test-cluster-image.sh`](deploy/test-cluster-image.sh). `release` (on `etap*` tags): the GitHub Release, see [Handing in a stage](#handing-in-a-stage). Not a required check |
+| [`publish.yml`](.github/workflows/publish.yml) | Every push to `main`, tags `etap*`, by hand; pull requests that change `shop/`, `deploy/proxy/` or `deploy/test-cluster-image.sh` | `build`: the shop and proxy images for `linux/amd64`, pushed to GHCR only from `main` or an `etap*` tag; pull requests and manual runs on other branches only build, and fail if the shop image is over 1.2 GB or has the installer, tests or a `.env` file in any layer; an `etap*` tag on a commit that is not on `main` fails before anything is pushed. `verify` (on `main` and `etap*` tags): pulls them without logging in, checks they are `amd64`, installs a local shop behind the published proxy (smoke test), then tests the published shop image on a copy of that shop's database with [`test-cluster-image.sh`](deploy/test-cluster-image.sh). `release` (on `etap*` tags): the GitHub Release, see [Handing in a stage](#handing-in-a-stage). Not a required check |
 | [`e2e.yml`](.github/workflows/e2e.yml) | Every push to `main`, nightly, by hand (with a number of runs, default 3) | W4 stability: starts the shop as in the README, runs `init --subset`, then the E2E suite 3 times in a row with [`e2e-runs.sh`](.github/scripts/e2e-runs.sh), each run with its own seed. Pull requests get one run in `smoke` instead. The run's summary page shows each run's seed, result and time. Not a required check |
 | [`acceptance.yml`](.github/workflows/acceptance.yml) | Only by hand from the Actions tab (with a "subset" checkbox for a quick try), before tagging a stage | The lecturer's metrics on a clean start with all products, about an hour: the time from a clean clone to a shop with data, a second init that changes nothing, the catalogue numbers, 250 crawled pages without 4xx/5xx, 10 products against the source data, console errors, Lighthouse, a backup restored onto a clean environment, and 3 E2E runs on the restored shop. The run's summary page has a table with every check's value, limit and result, and the run fails if any check failed. See [Acceptance checks](#acceptance-checks). Not a required check |
 
@@ -613,10 +613,19 @@ docker build --platform linux/amd64 --target cluster -t ciocia-shop:cluster shop
 sh deploy/test-cluster-image.sh
 ```
 
-The test takes about 3 minutes. It checks the size and that no layer holds the installer, tests or a `.env` file. Then
-it starts the image on a copy of the local shop's database, with another address, new secrets and a changed
-`shop-settings.php`, and checks that the shop uses them and that no table gained or lost a row. The local shop is only
-read and keeps running.
+The test takes about 3 minutes. It checks the platform, the size (at most 1.2 GB unpacked) and that no layer holds the
+installer, tests or a `.env` file. Then it starts the image on a copy of the local shop's database, with another
+address, new secrets and a changed `shop-settings.php`, and checks that the shop uses them and that no table gained or
+lost a row. The local shop is only read and keeps running.
+
+To check only what is in the image, without a running shop:
+
+```sh
+sh deploy/test-cluster-image.sh --content-only
+```
+
+`publish.yml` runs this on pull requests, on the image built there, so a wrong image fails before the merge and is never
+pushed. After the merge, `verify` runs the full test on the published image.
 
 On every start (`shop/scripts/cluster/entrypoint.sh`) the container:
 
@@ -709,7 +718,7 @@ npm ci
 | Family tiles test | `docker run --rm -v "$PWD:/repo:ro" -w /repo php:8.1.34-cli php shop/modules/ciociafamily/tests/FamilyTilesTest.php` |
 | JavaScript | `npx eslint` |
 | Smoke test of the running shop (address from `SHOP_HOST`, `HTTP_PORT` and `HTTPS_PORT`, default `localhost`, 8080 and 8443) | `sh .github/scripts/smoke-test.sh` |
-| Test of the cluster image, built before ([Cluster image of the shop](#cluster-image-of-the-shop)) | `sh deploy/test-cluster-image.sh` |
+| Test of the cluster image, built before ([Cluster image of the shop](#cluster-image-of-the-shop)) | `sh deploy/test-cluster-image.sh`, or with `--content-only` without a running shop |
 
 In Git Bash on Windows, put `MSYS_NO_PATHCONV=1` in front of `docker run`, or in front of `xargs` where the command
 uses it, otherwise the `/repo` path is rewritten. `--all` also covers your local branches, so it can report something
